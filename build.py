@@ -1,4 +1,5 @@
-"""Construit l'Explorateur S3 avec PyInstaller et produit une archive prête à distribuer.
+"""
+Construit l'Explorateur S3 avec PyInstaller et produit une archive prête à distribuer.
 
 Utilisé à la fois en local (build_windows.bat, build_macos.sh) et par la CI GitHub / GitLab.
 
@@ -16,6 +17,7 @@ import argparse
 import importlib.util
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -37,6 +39,58 @@ def run(cmd: list[str]) -> None:
     subprocess.run(cmd, cwd=ROOT, check=True)
 
 
+def parse_version_tuple(version: str) -> tuple[int, int, int, int]:
+    """Convertit une chaîne de version (ex. '1.2.0' ou 'dev-42') en tuple Windows (major, minor, patch, build)."""
+    nums = [int(n) for n in re.findall(r"\d+", version)]
+    while len(nums) < 4:
+        nums.append(0)
+    return tuple(nums[:4])  # type: ignore[return-value]
+
+
+def write_windows_version_file(filepath: str, version: str) -> None:
+    """Génère le fichier VSVersionInfo pour enrichir les métadonnées PE de l'exécutable Windows
+    et réduire les faux positifs des passerelles antivirus heuristiques.
+    """
+    v_tuple = parse_version_tuple(version)
+    v_str = ".".join(str(x) for x in v_tuple)
+    content = f"""# UTF-8
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers={v_tuple},
+    prodvers={v_tuple},
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+        StringTable(
+          u'040C04B0',
+          [
+            StringStruct(u'CompanyName', u'PFSF - Equipe Technique'),
+            StringStruct(u'FileDescription', u'Explorateur S3 - Client de bureau pour stockages S3'),
+            StringStruct(u'FileVersion', u'{v_str}'),
+            StringStruct(u'InternalName', u'{APP}'),
+            StringStruct(u'LegalCopyright', u'Open Source - Licence MIT'),
+            StringStruct(u'OriginalFilename', u'{APP}.exe'),
+            StringStruct(u'ProductName', u'{APP}'),
+            StringStruct(u'ProductVersion', u'{v_str}')
+          ]
+        )
+      ]
+    ),
+    VarFileInfo([VarStruct(u'Translation', [1036, 1200])])
+  ]
+)
+"""
+    with open(filepath, "w", encoding="utf-8") as f:
+        f.write(content)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", default=os.environ.get("APP_VERSION", "dev"),
@@ -44,18 +98,37 @@ def main() -> int:
     version = parser.parse_args().version.lstrip("vV") or "dev"
     system, arch = target()
     dist = os.path.join(ROOT, "dist")
+    build_dir = os.path.join(ROOT, "build")
+    os.makedirs(build_dir, exist_ok=True)
 
     sep = ";" if os.name == "nt" else ":"
-    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--windowed",
-           "--name", APP,
-           "--add-data", f"assets{sep}assets",
-           "--collect-data", "customtkinter"]
+    cmd = [
+        sys.executable, "-m", "PyInstaller",
+        "--noconfirm",
+        "--clean",
+        "--noupx",
+        "--onedir",
+        "--windowed",
+        "--name", APP,
+        "--add-data", f"assets{sep}assets",
+        "--collect-data", "customtkinter",
+    ]
     if importlib.util.find_spec("tkinterdnd2"):
         cmd += ["--collect-all", "tkinterdnd2"]
+
     if system == "windows":
-        cmd += ["--icon", os.path.join("assets", "app.ico")]
+        version_file = os.path.join(build_dir, "version_info.txt")
+        write_windows_version_file(version_file, version)
+        cmd += [
+            "--icon", os.path.join("assets", "app.ico"),
+            "--version-file", version_file,
+        ]
     elif system == "macos":
-        cmd += ["--icon", os.path.join("assets", "app.icns"), "--osx-bundle-identifier", BUNDLE_ID]
+        cmd += [
+            "--icon", os.path.join("assets", "app.icns"),
+            "--osx-bundle-identifier", BUNDLE_ID,
+        ]
+
     cmd.append("s3_explorer.py")
     run(cmd)
 

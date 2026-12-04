@@ -40,8 +40,16 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install dependencies
+      - name: Install dependencies (Unix)
+        if: runner.os != 'Windows'
         run: python -m pip install -r requirements.txt
+
+      - name: Install dependencies & build fresh bootloader (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip uninstall -y pyinstaller
+          python -m pip install --no-binary pyinstaller pyinstaller
 
       - name: Build
         shell: bash
