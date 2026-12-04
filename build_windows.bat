@@ -1,14 +1,14 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo === Explorateur S3 : construction Windows (meme procedure que la CI) ===
+echo === Explorateur S3 : construction Windows ===
 
 if not exist ".venv\Scripts\python.exe" (
     py -3 -m venv .venv 2>nul || python -m venv .venv || goto :error
 )
 set "PY=.venv\Scripts\python.exe"
-"%PY%" -m pip install --upgrade pip >nul
-"%PY%" -m pip install -r requirements.txt || goto :error
+"%PY%" -m pip install --timeout=10000 --upgrade pip >nul
+"%PY%" -m pip install --timeout=10000 -r requirements.txt || goto :error
 "%PY%" build.py %* || goto :error
 
 echo.
