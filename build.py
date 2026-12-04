@@ -1,7 +1,5 @@
-"""
-Construit l'Explorateur S3 avec PyInstaller et produit une archive prête à distribuer.
-
-Utilisé à la fois en local (build_windows.bat, build_macos.sh) et par la CI GitHub / GitLab.
+"""Construit l'Explorateur S3 (Nuitka sous Windows, PyInstaller sous macOS/Linux)
+et produit une archive prête à distribuer.
 
     python build.py --version 1.2.0
 
@@ -47,61 +45,43 @@ def parse_version_tuple(version: str) -> tuple[int, int, int, int]:
     return tuple(nums[:4])  # type: ignore[return-value]
 
 
-def write_windows_version_file(filepath: str, version: str) -> None:
-    """Génère le fichier VSVersionInfo pour enrichir les métadonnées PE de l'exécutable Windows
-    et réduire les faux positifs des passerelles antivirus heuristiques.
-    """
-    v_tuple = parse_version_tuple(version)
-    v_str = ".".join(str(x) for x in v_tuple)
-    content = f"""# UTF-8
-VSVersionInfo(
-  ffi=FixedFileInfo(
-    filevers={v_tuple},
-    prodvers={v_tuple},
-    mask=0x3f,
-    flags=0x0,
-    OS=0x40004,
-    fileType=0x1,
-    subtype=0x0,
-    date=(0, 0)
-  ),
-  kids=[
-    StringFileInfo(
-      [
-        StringTable(
-          u'040C04B0',
-          [
-            StringStruct(u'CompanyName', u'PFSF - Equipe Technique'),
-            StringStruct(u'FileDescription', u'Explorateur S3 - Client de bureau pour stockages S3'),
-            StringStruct(u'FileVersion', u'{v_str}'),
-            StringStruct(u'InternalName', u'{APP}'),
-            StringStruct(u'LegalCopyright', u'Open Source - Licence MIT'),
-            StringStruct(u'OriginalFilename', u'{APP}.exe'),
-            StringStruct(u'ProductName', u'{APP}'),
-            StringStruct(u'ProductVersion', u'{v_str}')
-          ]
-        )
-      ]
-    ),
-    VarFileInfo([VarStruct(u'Translation', [1036, 1200])])
-  ]
-)
-"""
-    with open(filepath, "w", encoding="utf-8") as f:
-        f.write(content)
+def build_windows_nuitka(dist: str, version: str) -> None:
+    """Compile en C natif avec Nuitka + MSVC (évite les faux positifs du bootloader PyInstaller)."""
+    v_str = ".".join(str(x) for x in parse_version_tuple(version))
+    os.makedirs(dist, exist_ok=True)
+
+    cmd = [
+        sys.executable, "-m", "nuitka",
+        "--standalone",
+        "--assume-yes-for-downloads",
+        "--windows-console-mode=disable",
+        "--enable-plugin=tk-inter",
+        "--include-data-dir=assets=assets",
+        "--include-package-data=customtkinter",
+        f"--windows-icon-from-ico={os.path.join('assets', 'app.ico')}",
+        "--windows-company-name=PFSF - Equipe Technique",
+        f"--windows-product-name={APP}",
+        "--windows-file-description=Explorateur S3 - Client de bureau pour stockages S3",
+        f"--windows-file-version={v_str}",
+        f"--windows-product-version={v_str}",
+        f"--output-dir={dist}",
+        f"--output-filename={APP}.exe",
+    ]
+    if importlib.util.find_spec("tkinterdnd2"):
+        cmd.append("--include-package=tkinterdnd2")
+    cmd.append("s3_explorer.py")
+
+    run(cmd)
+
+    nuitka_out = os.path.join(dist, "s3_explorer.dist")
+    target_dir = os.path.join(dist, APP)
+    if os.path.exists(target_dir):
+        shutil.rmtree(target_dir)
+    os.rename(nuitka_out, target_dir)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--version", default=os.environ.get("APP_VERSION", "dev"),
-                        help="numéro de version mis dans le nom de l'archive (ex. 1.2.0)")
-    version = parser.parse_args().version.lstrip("vV") or "dev"
-    system, arch = target()
-    dist = os.path.join(ROOT, "dist")
-    build_dir = os.path.join(ROOT, "build")
-    os.makedirs(build_dir, exist_ok=True)
-
-    sep = ";" if os.name == "nt" else ":"
+def build_unix_pyinstaller(system: str) -> None:
+    """Construit l'application avec PyInstaller sous macOS et Linux."""
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
@@ -110,36 +90,42 @@ def main() -> int:
         "--onedir",
         "--windowed",
         "--name", APP,
-        "--add-data", f"assets{sep}assets",
+        "--add-data", "assets:assets",
         "--collect-data", "customtkinter",
     ]
     if importlib.util.find_spec("tkinterdnd2"):
         cmd += ["--collect-all", "tkinterdnd2"]
-
-    if system == "windows":
-        version_file = os.path.join(build_dir, "version_info.txt")
-        write_windows_version_file(version_file, version)
-        cmd += [
-            "--icon", os.path.join("assets", "app.ico"),
-            "--version-file", version_file,
-        ]
-    elif system == "macos":
+    if system == "macos":
         cmd += [
             "--icon", os.path.join("assets", "app.icns"),
             "--osx-bundle-identifier", BUNDLE_ID,
         ]
-
     cmd.append("s3_explorer.py")
     run(cmd)
 
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--version",
+        default=os.environ.get("APP_VERSION", "dev"),
+        help="numéro de version mis dans le nom de l'archive (ex. 1.2.0)",
+    )
+    version = parser.parse_args().version.lstrip("vV") or "dev"
+    system, arch = target()
+    dist = os.path.join(ROOT, "dist")
+
+    if system == "windows":
+        build_windows_nuitka(dist, version)
+    else:
+        build_unix_pyinstaller(system)
+
     base = os.path.join(dist, f"Explorateur-S3-{version}-{system}-{arch}")
     if system == "macos":
-        # PyInstaller laisse aussi une version « brute » en ligne de commande : inutile
         shutil.rmtree(os.path.join(dist, APP), ignore_errors=True)
         archive = base + ".zip"
         if os.path.exists(archive):
             os.remove(archive)
-        # ditto conserve les attributs et liens symboliques du .app (zip de Python ne le fait pas)
         run(["ditto", "-c", "-k", "--keepParent", os.path.join(dist, f"{APP}.app"), archive])
     elif system == "windows":
         archive = shutil.make_archive(base, "zip", root_dir=dist, base_dir=APP)

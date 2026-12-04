@@ -1,4 +1,4 @@
-# Builds S3 Explorer for Windows, macOS (Apple Silicon and Intel), and Linux,
+# Builds S3 Explorer for Windows (Nuitka), macOS (Apple Silicon and Intel), and Linux,
 # then publishes a GitHub release with ready-to-use archives.
 #
 #   Publish a release:  git tag v1.2.0 && git push origin v1.2.0
@@ -44,12 +44,9 @@ jobs:
         if: runner.os != 'Windows'
         run: python -m pip install -r requirements.txt
 
-      - name: Install dependencies & build fresh bootloader (Windows)
+      - name: Install dependencies (Windows - Nuitka)
         if: runner.os == 'Windows'
-        run: |
-          python -m pip install -r requirements.txt
-          python -m pip uninstall -y pyinstaller
-          python -m pip install --no-binary pyinstaller pyinstaller
+        run: python -m pip install -r requirements.txt nuitka ordered-set zstandard
 
       - name: Build
         shell: bash
