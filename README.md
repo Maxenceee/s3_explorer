@@ -25,6 +25,8 @@ Prérequis : Python 3.10 ou plus récent. Sur Mac, de préférence celui de pyth
 L'application ne s'installe pas : sous Windows on décompresse le dossier n'importe où et on lance
 le .exe ; sur Mac on glisse le .app dans Applications.
 
+> **Exécutable prêt à l'emploi :** une version déjà compilée est disponible dans le dossier partagé `Y:\PFSF\PROJETS\ZZZ Dossier Equipe Technique\Explorateur S3`.
+
 ## Où sont enregistrés les comptes
 
 Aux emplacements standard de chaque système :
