@@ -1,0 +1,5 @@
+customtkinter>=5.2
+boto3
+pillow
+tkinterdnd2
+pyinstaller>=6.10
