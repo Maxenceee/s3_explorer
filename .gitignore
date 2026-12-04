@@ -1,4 +1,12 @@
-.venv/
+# Construction
 dist/
 build/
 *.spec
+.venv/
+__pycache__/
+*.pyc
+# Données locales (mode portable) : ne jamais versionner des identifiants
+data/
+explorateur-s3-portable-data/
+profiles.json
+.DS_Store

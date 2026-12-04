@@ -11,21 +11,41 @@ python s3_explorer.py
 
 `s3_explorer.py` et `s3_explorer_icons.py` doivent rester dans le même dossier.
 
-## Construire l'application portable
+## Construire l'application
 
-La construction se fait **sur chaque système** : un .exe se construit sous Windows, un .app sous macOS.
+Toute la construction passe par `build.py` (PyInstaller), en local comme en CI.
+PyInstaller ne fait pas de compilation croisée : chaque système se construit sur lui-même.
 
-| Système | Commande | Résultat |
+| Système | En local | Résultat dans `dist/` |
 |---|---|---|
-| Windows | double-clic sur `build_windows.bat` | `dist\Explorateur S3\` (avec `Explorateur S3.exe`) et `dist\Explorateur-S3-Windows.zip` |
-| macOS | `bash build_macos.sh` dans le Terminal | `dist/Explorateur S3.app` et `dist/Explorateur-S3-macOS.zip` |
+| Windows | double-clic sur `build_windows.bat` | `Explorateur S3\` + `Explorateur-S3-<version>-windows-x64.zip` |
+| macOS | `bash build_macos.sh` | `Explorateur S3.app` + `Explorateur-S3-<version>-macos-arm64.zip` |
+| Linux | `python build.py` (dans un venv) | `Explorateur S3/` + `Explorateur-S3-<version>-linux-x64.tar.gz` |
 
-Prérequis : Python 3.10 ou plus récent. Sur Mac, de préférence celui de python.org (il inclut Tkinter).
+Les scripts acceptent un numéro de version : `build_windows.bat --version 1.2.0`.
 
 L'application ne s'installe pas : sous Windows on décompresse le dossier n'importe où et on lance
 le .exe ; sur Mac on glisse le .app dans Applications.
 
-> **Exécutable prêt à l'emploi :** une version déjà compilée est disponible dans le dossier partagé `Y:\PFSF\PROJETS\ZZZ Dossier Equipe Technique\Explorateur S3`.
+## Releases automatiques (CI)
+
+Pousser un tag de version déclenche la construction sur chaque système puis la publication
+d'une release avec les archives :
+
+```
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+| Plateforme | Fichier | Systèmes construits |
+|---|---|---|
+| GitHub | `.github/workflows/release.yml` | Windows x64, macOS Apple Silicon, macOS Intel, Linux x64 |
+| GitLab | `.gitlab-ci.yml` | Linux x64, Windows x64 ; macOS seulement avec un forfait Premium/Ultimate (variable `MACOS_BUILD=true`) |
+
+Pour un simple essai sans release : GitHub → onglet *Actions* → *Build & Release* → *Run workflow* ;
+GitLab → *Build › Pipelines* → *Run pipeline*. Les archives sont dans les artefacts.
+
+Sur GitLab, le tag doit être au format `vX.Y.Z` (exigence du registre de paquets génériques).
 
 ## Où sont enregistrés les comptes
 

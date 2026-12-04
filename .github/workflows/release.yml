@@ -1,0 +1,78 @@
+# Construit l'Explorateur S3 pour Windows, macOS (Apple Silicon et Intel) et Linux,
+# puis publie une release GitHub avec les archives prêtes à l'emploi.
+#
+#   Publier une version :  git tag v1.2.0 && git push origin v1.2.0
+#   Simple essai de build : onglet Actions > « Build & Release » > Run workflow
+#                           (les archives sont alors téléchargeables dans le résumé du run)
+
+name: Build & Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # nécessaire pour créer la release
+
+jobs:
+  build:
+    name: Build ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows x64
+          - os: macos-latest          # Apple Silicon (arm64)
+            label: macOS Apple Silicon
+          - os: macos-15-intel        # dernier runner Intel proposé par GitHub
+            label: macOS Intel
+          - os: ubuntu-22.04          # glibc ancienne = compatible avec plus de distributions
+            label: Linux x64
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Dépendances
+        run: python -m pip install -r requirements.txt
+
+      - name: Construction
+        shell: bash
+        env:
+          APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
+        run: python build.py --version "$APP_VERSION"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            dist/Explorateur-S3-*.zip
+            dist/Explorateur-S3-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publier la release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Créer la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Explorateur S3 $GITHUB_REF_NAME" \
+            --generate-notes
