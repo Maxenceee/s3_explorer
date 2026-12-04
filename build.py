@@ -1,21 +1,23 @@
-"""
-Construit l'Explorateur S3 avec Nuitka et produit une archive prête à distribuer.
+"""Construit l'Explorateur S3 et produit un exécutable prêt à l'emploi.
 
-Nuitka compile le code Python en C puis en binaire natif. Contrairement à PyInstaller,
-il n'y a ni interpréteur embarqué extrait dans un dossier temporaire au lancement, ni
-« stub » auto-décompressant : c'est exactement ce schéma d'extraction-puis-exécution que
-les moteurs antivirus heuristiques signalent. Le binaire produit par Nuitka est signalé
-beaucoup moins souvent (sans garantie : une passerelle d'entreprise peut toujours bloquer).
+Deux modes :
 
-On reste en mode --standalone (un dossier), PAS --onefile : le mode fichier unique de Nuitka
-recrée un stub auto-extractible qui déclenche les mêmes faux positifs.
+  --mode local    (rapide, pour tester sur sa propre machine)
+      PyInstaller en --onefile : un seul exécutable, pas de compilation C, build en secondes.
+      C'est le mode de tous les jours. L'exe produit peut être signalé par un antivirus — sans
+      importance en local.
 
-    python build.py --version 1.2.0
+  --mode release  (lent, pour distribuer)
+      Nuitka en --standalone : compile en binaire natif. Plusieurs minutes (parfois >10 la
+      première fois), mais bien moins signalé par les antivirus. C'est ce que lance la CI,
+      et le seul mode dont le résultat soit fait pour être distribué.
+
+    python build.py --mode local
+    python build.py --mode release --version 1.2.0
 
 Résultat dans dist/ :
-    Explorateur-S3-<version>-windows-x64.zip
-    Explorateur-S3-<version>-macos-arm64.zip   (ou macos-x64 sur un Mac Intel)
-    Explorateur-S3-<version>-linux-x64.tar.gz
+  local    : Explorateur S3.exe / Explorateur S3.app / Explorateur S3   (exécutable brut)
+  release  : Explorateur-S3-<version>-<système>-<arch>.zip (ou .tar.gz sous Linux)
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ BUNDLE_ID = "fr.explorateur-s3.app"
 COMPANY = "PFSF"
 DESCRIPTION = "Explorateur S3 - client de bureau pour stockages S3"
 COPYRIGHT = "Open Source - Licence MIT"
+SEP = ";" if os.name == "nt" else ":"   # séparateur SRC/DEST de --add-data (PyInstaller)
 
 
 def target() -> tuple[str, str]:
@@ -49,8 +52,16 @@ def run(cmd: list[str]) -> None:
     subprocess.run(cmd, cwd=ROOT, check=True)
 
 
+def require(module: str, pip_name: str, mode: str) -> None:
+    if importlib.util.find_spec(module) is None:
+        raise SystemExit(
+            f"Le module « {module} » est absent (nécessaire au mode {mode}).\n"
+            f"Installez-le :  python -m pip install {pip_name}"
+        )
+
+
 def numeric_version(version: str) -> str:
-    """Nuitka --file-version attend un format numérique X.Y.Z ; 'dev-5' devient '5.0.0', 'dev' -> '0.0.0'."""
+    """Format numérique X.Y.Z attendu par les métadonnées : 'dev-5' -> '5.0.0', 'dev' -> '0.0.0'."""
     nums = re.findall(r"\d+", version)[:4]
     while len(nums) < 3:
         nums.append("0")
@@ -59,23 +70,54 @@ def numeric_version(version: str) -> str:
 
 def find_output(dist: str, suffix: str) -> str:
     """Nuitka nomme ses sorties d'après le module (s3_explorer.dist / s3_explorer.app).
-    On récupère le dossier produit sans présumer de son nom exact."""
+    On récupère ce qui a été produit sans présumer du nom exact."""
     matches = [d for d in os.listdir(dist) if d.endswith(suffix)]
     if not matches:
         raise SystemExit(f"Sortie Nuitka introuvable (*{suffix}) dans {dist}")
     return os.path.join(dist, matches[0])
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--version",
-        default=os.environ.get("APP_VERSION", "dev"),
-        help="numéro de version mis dans le nom de l'archive (ex. 1.2.0)",
-    )
-    version = parser.parse_args().version.lstrip("vV") or "dev"
+# ─────────────────────────────────────────────────────────────────────────
+#  Mode local : PyInstaller --onefile (rapide)
+# ─────────────────────────────────────────────────────────────────────────
+
+def build_local(system: str) -> int:
+    require("PyInstaller", "pyinstaller", "local")
+    cmd = [
+        sys.executable, "-m", "PyInstaller",
+        "--noconfirm",
+        "--onefile",
+        "--windowed",
+        "--name", APP,
+        "--add-data", f"assets{SEP}assets",
+        "--collect-data", "customtkinter",
+    ]
+    if importlib.util.find_spec("tkinterdnd2"):
+        cmd += ["--collect-all", "tkinterdnd2"]
+    if system == "windows":
+        cmd += ["--icon", os.path.join("assets", "app.ico")]
+    elif system == "macos":
+        cmd += ["--icon", os.path.join("assets", "app.icns"),
+                "--osx-bundle-identifier", BUNDLE_ID]
+    cmd.append("s3_explorer.py")
+    run(cmd)
+
+    dist = os.path.join(ROOT, "dist")
+    exe = os.path.join(dist, f"{APP}.exe" if system == "windows" else APP)
+    app = os.path.join(dist, f"{APP}.app")
+    produced = app if (system == "macos" and os.path.isdir(app)) else exe
+    print(f"\nBuild local prêt : {produced}")
+    print("(exécutable de test — pour distribuer, utilisez : python build.py --mode release)")
+    return 0
+
+
+# ─────────────────────────────────────────────────────────────────────────
+#  Mode release : Nuitka --standalone (binaire natif)
+# ─────────────────────────────────────────────────────────────────────────
+
+def build_release(system: str, arch: str, version: str) -> int:
+    require("nuitka", '"nuitka>=2.4"', "release")
     num_version = numeric_version(version)
-    system, arch = target()
     dist = os.path.join(ROOT, "dist")
     os.makedirs(dist, exist_ok=True)
 
@@ -144,8 +186,24 @@ def main() -> int:
         fmt = "zip" if system == "windows" else "gztar"
         archive = shutil.make_archive(base, fmt, root_dir=dist, base_dir=APP)
 
-    print(f"\nArchive prête : {archive}")
+    print(f"\nArchive release prête : {archive}")
     return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Construit l'Explorateur S3.")
+    parser.add_argument("--mode", choices=["local", "release"], default="local",
+                        help="local = PyInstaller onefile (rapide) ; release = Nuitka natif (lent, distribuable)")
+    parser.add_argument("--version", default=os.environ.get("APP_VERSION", "dev"),
+                        help="numéro de version mis dans le nom de l'archive release (ex. 1.2.0)")
+    args = parser.parse_args()
+    version = args.version.lstrip("vV") or "dev"
+    system, arch = target()
+
+    print(f"== Explorateur S3 — build {args.mode} ({system}-{arch}) ==", flush=True)
+    if args.mode == "local":
+        return build_local(system)
+    return build_release(system, arch, version)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ if not exist ".venv\Scripts\python.exe" (
 set "PY=.venv\Scripts\python.exe"
 "%PY%" -m pip install --timeout=10000 --upgrade pip >nul
 "%PY%" -m pip install --timeout=10000 -r requirements.txt || goto :error
-"%PY%" build.py %* || goto :error
+"%PY%" build.py --mode local %* || goto :error
 
 echo.
 echo Application : dist\Explorateur S3\Explorateur S3.exe

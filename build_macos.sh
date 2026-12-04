@@ -13,6 +13,6 @@ fi
 [ -d .venv ] || "$PY" -m venv .venv
 .venv/bin/python -m pip install --upgrade pip >/dev/null
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python build.py "$@"
+.venv/bin/python build.py --mode local "$@"
 
 echo "Application : dist/Explorateur S3.app  (à glisser dans Applications)"
