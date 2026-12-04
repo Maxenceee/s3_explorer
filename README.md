@@ -4,7 +4,7 @@ Client de bureau pour stockages compatibles S3 (Ceph, MinIO, Dell ECS, AWS…).
 
 ## Lancer depuis les sources
 
-```
+```bash
 pip install -r requirements.txt
 python s3_explorer.py
 ```
@@ -25,27 +25,7 @@ PyInstaller ne fait pas de compilation croisée : chaque système se construit s
 Les scripts acceptent un numéro de version : `build_windows.bat --version 1.2.0`.
 
 L'application ne s'installe pas : sous Windows on décompresse le dossier n'importe où et on lance
-le .exe ; sur Mac on glisse le .app dans Applications.
-
-## Releases automatiques (CI)
-
-Pousser un tag de version déclenche la construction sur chaque système puis la publication
-d'une release avec les archives :
-
-```
-git tag v1.2.0
-git push origin v1.2.0
-```
-
-| Plateforme | Fichier | Systèmes construits |
-|---|---|---|
-| GitHub | `.github/workflows/release.yml` | Windows x64, macOS Apple Silicon, macOS Intel, Linux x64 |
-| GitLab | `.gitlab-ci.yml` | Linux x64, Windows x64 ; macOS seulement avec un forfait Premium/Ultimate (variable `MACOS_BUILD=true`) |
-
-Pour un simple essai sans release : GitHub → onglet *Actions* → *Build & Release* → *Run workflow* ;
-GitLab → *Build › Pipelines* → *Run pipeline*. Les archives sont dans les artefacts.
-
-Sur GitLab, le tag doit être au format `vX.Y.Z` (exigence du registre de paquets génériques).
+le `.exe` ; sur Mac on glisse le `.app` dans Applications.
 
 ## Où sont enregistrés les comptes
 
@@ -66,7 +46,7 @@ Un ancien fichier `~/.s3_explorer_profiles.json` (prototype) est déplacé autom
 Sur le modèle de VS Code, pour emporter l'application **avec** ses comptes (clé USB…),
 créez vous-même ce dossier vide :
 
-- Windows / Linux : un dossier `data` **dans** le dossier de l'application (à côté du .exe) ;
+- Windows / Linux : un dossier `data` **dans** le dossier de l'application (à côté du `.exe`) ;
 - macOS : un dossier `explorateur-s3-portable-data` **à côté** de `Explorateur S3.app`.
 
 Les comptes y sont alors enregistrés. Une clé USB perdue donne accès à ces comptes.
