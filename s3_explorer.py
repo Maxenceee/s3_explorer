@@ -27,6 +27,7 @@ import threading
 import time
 import traceback
 import uuid
+import darkdetect
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -146,31 +147,72 @@ PORTABLE = _portable_dir() is not None
 
 
 class C:
-    """Palette claire, inspirée des couleurs système d'Apple."""
+    """Palette dynamique inspirée d'Apple (macOS Clair / Sombre)."""
 
-    WINDOW = "#FFFFFF"
-    SIDEBAR = "#F5F5F7"
-    SURFACE = "#F5F5F7"
-    CONTROL = "#EDEDF0"
-    CONTROL_HOVER = "#E3E3E8"
-    HOVER = "#F0F0F3"
-    SIDEBAR_HOVER = "#EAEAEE"
-    SIDEBAR_SELECTED = "#E2E2E7"
-    SELECTION = "#DCE9FB"
-    SEPARATOR = "#E5E5EA"
-    TEXT = "#1D1D1F"
-    TEXT_2 = "#6E6E73"
-    TEXT_3 = "#8E8E93"
-    TEXT_4 = "#C7C7CC"
-    ACCENT = "#0071E3"
-    ACCENT_HOVER = "#0062C4"
-    DANGER = "#FF3B30"
-    DANGER_HOVER = "#E0342A"
-    SUCCESS = "#34C759"
-    WARNING = "#FF9F0A"
-    TOAST = "#2C2C2E"
-    SCROLL = "#D1D1D6"
-    SCROLL_HOVER = "#AEAEB2"
+    LIGHT = {
+        "WINDOW": "#FFFFFF",
+        "SIDEBAR": "#F5F5F7",
+        "SURFACE": "#F5F5F7",
+        "CONTROL": "#EDEDF0",
+        "CONTROL_HOVER": "#E3E3E8",
+        "HOVER": "#F0F0F3",
+        "SIDEBAR_HOVER": "#EAEAEE",
+        "SIDEBAR_SELECTED": "#E2E2E7",
+        "SELECTION": "#DCE9FB",
+        "SEPARATOR": "#E5E5EA",
+        "TEXT": "#1D1D1F",
+        "TEXT_2": "#6E6E73",
+        "TEXT_3": "#8E8E93",
+        "TEXT_4": "#C7C7CC",
+        "ACCENT": "#0071E3",
+        "ACCENT_HOVER": "#0062C4",
+        "DANGER": "#FF3B30",
+        "DANGER_HOVER": "#E0342A",
+        "SUCCESS": "#34C759",
+        "WARNING": "#FF9F0A",
+        "TOAST": "#2C2C2E",
+        "SCROLL": "#D1D1D6",
+        "SCROLL_HOVER": "#AEAEB2",
+    }
+
+    DARK = {
+        "WINDOW": "#1E1E1E",
+        "SIDEBAR": "#252526",
+        "SURFACE": "#2A2A2D",
+        "CONTROL": "#323236",
+        "CONTROL_HOVER": "#3E3E42",
+        "HOVER": "#2D2D30",
+        "SIDEBAR_HOVER": "#2E2E32",
+        "SIDEBAR_SELECTED": "#37373D",
+        "SELECTION": "#0A3A6E",
+        "SEPARATOR": "#38383D",
+        "TEXT": "#F5F5F7",
+        "TEXT_2": "#A1A1A6",
+        "TEXT_3": "#8E8E93",
+        "TEXT_4": "#5A5A5E",
+        "ACCENT": "#0A84FF",
+        "ACCENT_HOVER": "#409CFF",
+        "DANGER": "#FF453A",
+        "DANGER_HOVER": "#FF6961",
+        "SUCCESS": "#30D158",
+        "WARNING": "#FF9F0A",
+        "TOAST": "#3A3A3C",
+        "SCROLL": "#48484A",
+        "SCROLL_HOVER": "#636366",
+    }
+
+    mode = "light"
+
+    @classmethod
+    def apply(cls, mode: str):
+        cls.mode = "dark" if mode == "dark" else "light"
+        palette = cls.DARK if cls.mode == "dark" else cls.LIGHT
+        for k, v in palette.items():
+            setattr(cls, k, v)
+        ctk.set_appearance_mode("Dark" if cls.mode == "dark" else "Light")
+
+
+C.apply("light")
 
 
 class S:
@@ -555,6 +597,10 @@ class Icons:
             self._tk[key] = ImageTk.PhotoImage(self.pil(name, px, color))
         return self._tk[key]
 
+    def clear_cache(self):
+        self._ctk.clear()
+        self._tk.clear()
+
     # -- Primitives ----------------------------------------------------------
     @staticmethod
     def _xy(w, pts):
@@ -744,6 +790,20 @@ class Icons:
 
     def _p_link(self, d, w, c, lw):
         self._p_share(d, w, c, lw)
+
+    def _p_moon(self, d, w, c, lw):
+        d.arc([0.18 * w, 0.16 * w, 0.84 * w, 0.82 * w], start=40, end=290, fill=c, width=lw)
+        d.arc([0.34 * w, 0.12 * w, 0.88 * w, 0.66 * w], start=70, end=260, fill=c, width=lw)
+
+    def _p_sun(self, d, w, c, lw):
+        d.ellipse([0.30 * w, 0.30 * w, 0.70 * w, 0.70 * w], outline=c, width=lw)
+        for pts in [
+            [(0.50, 0.10), (0.50, 0.20)], [(0.50, 0.80), (0.50, 0.90)],
+            [(0.10, 0.50), (0.20, 0.50)], [(0.80, 0.50), (0.90, 0.50)],
+            [(0.22, 0.22), (0.29, 0.29)], [(0.71, 0.71), (0.78, 0.78)],
+            [(0.78, 0.22), (0.71, 0.29)], [(0.29, 0.71), (0.22, 0.78)],
+        ]:
+            self._line(d, w, pts, c, lw)
 
     # -- Pastilles d'état ----------------------------------------------------
     def _disc(self, d, w, fill):
@@ -1611,10 +1671,13 @@ class S3ExplorerApp(*_BASES):
             except Exception:
                 pass
 
-        init_fonts(self)
-        self.icons = Icons()
         self.store = ProfileStore(PROFILES_FILE)
         ui = self.store.data.get("ui", {})
+        default_theme = "dark" if darkdetect.isDark() else "light"
+        C.apply(ui.get("theme", default_theme))
+
+        init_fonts(self)
+        self.icons = Icons()
 
         self.title(APP_NAME)
         self.configure(fg_color=C.WINDOW)
@@ -2177,6 +2240,11 @@ class S3ExplorerApp(*_BASES):
                                         f"Afficher / masquer l’aperçu  {KEY_LABEL}I")
         self.btn_inspector.pack(side="left")
 
+        icon_theme = "sun" if C.mode == "dark" else "moon"
+        self.btn_theme = IconButton(actions, self.icons, icon_theme, self._toggle_theme,
+                                    "Basculer mode clair / sombre")
+        self.btn_theme.pack(side="left")
+
     def _upload_menu(self):
         self._popup_under(self.btn_upload, [
             ("Importer des fichiers…", self.upload_dialog, f"{KEY_LABEL}U"),
@@ -2234,6 +2302,50 @@ class S3ExplorerApp(*_BASES):
         self.btn_up.set_enabled(bool(has_bucket and self.prefix))
         for b in (self.btn_new_folder, self.btn_upload, self.btn_refresh):
             b.set_enabled(has_bucket)
+
+    def _toggle_theme(self):
+        new_mode = "light" if C.mode == "dark" else "dark"
+        C.apply(new_mode)
+        self.store.data.setdefault("ui", {})["theme"] = new_mode
+        self._save_store()
+
+        # Sauvegarder l'état de la vue courante
+        sel_keys = [it["key"] for it in self.selected_items()]
+        scroll = self.tree.yview()[0] if hasattr(self, "tree") else 0.0
+        was_activity = self.activity_visible
+
+        # Purger le cache d'icônes et reconstruire les widgets
+        self.icons.clear_cache()
+        self._close_quicklook()
+        self.toast.hide()
+        for w in self.winfo_children():
+            w.destroy()
+
+        self.configure(fg_color=C.WINDOW)
+        self.menu = self._make_menu()
+        self.task_rows.clear()
+        self._sb_visible = False
+        self._cols = None
+
+        self._build_ui()
+        self._render_accounts()
+        self._render_buckets()
+        self._render_breadcrumb()
+        self._update_toolbar_state()
+        self._update_activity_button()
+
+        for tid in self.tasks.tasks:
+            self._render_task(tid)
+        if was_activity:
+            self.activity_visible = False
+            self.toggle_activity(True)
+
+        if self.bucket:
+            self._render_items(select_keys=sel_keys, scroll=scroll)
+        elif not self.store.profiles:
+            self._show_welcome()
+
+        self._apply_layout()
 
     # --- Contenu : liste + inspecteur -------------------------------------------
     def _build_content(self, main):
@@ -3812,7 +3924,7 @@ class S3ExplorerApp(*_BASES):
             self.store.data["ui"] = {
                 "geometry": previous.get("geometry") if zoomed else self.geometry(),
                 "zoomed": zoomed, "inspector": self.inspector_pref, "sidebar": self.sidebar_pref,
-                "sidebar_w": self.sidebar_w, "inspector_w": self.inspector_w}
+                "sidebar_w": self.sidebar_w, "inspector_w": self.inspector_w, "theme": C.mode}
             self.store.save()
         except Exception:
             pass
