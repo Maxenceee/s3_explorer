@@ -1,9 +1,12 @@
-# Builds S3 Explorer for Windows, macOS (Apple Silicon and Intel), and Linux,
-# then publishes a GitHub release with ready-to-use archives.
+# Construit l'Explorateur S3 avec Nuitka (binaire natif, peu signalé par les antivirus)
+# pour Windows, macOS (Apple Silicon et Intel) et Linux, puis publie une release GitHub.
 #
-#   Publish a release:  git tag v1.2.0 && git push origin v1.2.0
-#   Test build only:    Actions tab > "Build & Release" > Run workflow
-#                       (archives can then be downloaded from the workflow run summary)
+#   Publier une version :  git tag v1.2.0 && git push origin v1.2.0
+#   Simple essai de build : onglet Actions > « Build & Release » > Run workflow
+#                           (les archives sont alors téléchargeables dans le résumé du run)
+#
+# Note : Nuitka compile en code natif ; chaque build dure plusieurs minutes (bien plus que
+#        PyInstaller). Le cache Nuitka ci-dessous accélère les builds suivants.
 
 name: Build & Release
 
@@ -13,7 +16,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # required to create the release
+  contents: write   # nécessaire pour créer la release
 
 jobs:
   build:
@@ -26,9 +29,9 @@ jobs:
             label: Windows x64
           - os: macos-latest          # Apple Silicon (arm64)
             label: macOS Apple Silicon
-          - os: macos-15-intel        # latest Intel runner offered by GitHub
+          - os: macos-15-intel        # dernier runner Intel proposé par GitHub
             label: macOS Intel
-          - os: ubuntu-22.04          # older glibc = compatible with more distributions
+          - os: ubuntu-22.04          # glibc ancienne = compatible avec plus de distributions
             label: Linux x64
     runs-on: ${{ matrix.os }}
 
@@ -40,10 +43,26 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install dependencies
+      # Nuitka a besoin de patchelf pour produire un dossier autonome sous Linux.
+      - name: Outils de build (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y patchelf
+
+      # Accélère les builds suivants (le compilateur C réutilise ses objets).
+      - name: Cache Nuitka
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/Nuitka
+            ~/Library/Caches/Nuitka
+            ${{ runner.os == 'Windows' && 'C:\Users\runneradmin\AppData\Local\Nuitka\Nuitka\Cache' || '' }}
+          key: nuitka-${{ matrix.os }}-${{ hashFiles('requirements.txt') }}
+          restore-keys: nuitka-${{ matrix.os }}-
+
+      - name: Dépendances
         run: python -m pip install -r requirements.txt
 
-      - name: Build
+      - name: Construction
         shell: bash
         env:
           APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
@@ -58,7 +77,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Publish release
+    name: Publier la release
     needs: build
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -68,11 +87,11 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Create release
+      - name: Créer la release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "S3 Explorer $GITHUB_REF_NAME" \
+            --title "Explorateur S3 $GITHUB_REF_NAME" \
             --generate-notes
