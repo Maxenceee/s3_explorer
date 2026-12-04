@@ -1,9 +1,9 @@
-# Construit l'Explorateur S3 pour Windows, macOS (Apple Silicon et Intel) et Linux,
-# puis publie une release GitHub avec les archives prêtes à l'emploi.
+# Builds S3 Explorer for Windows, macOS (Apple Silicon and Intel), and Linux,
+# then publishes a GitHub release with ready-to-use archives.
 #
-#   Publier une version :  git tag v1.2.0 && git push origin v1.2.0
-#   Simple essai de build : onglet Actions > « Build & Release » > Run workflow
-#                           (les archives sont alors téléchargeables dans le résumé du run)
+#   Publish a release:  git tag v1.2.0 && git push origin v1.2.0
+#   Test build only:    Actions tab > "Build & Release" > Run workflow
+#                       (archives can then be downloaded from the workflow run summary)
 
 name: Build & Release
 
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # nécessaire pour créer la release
+  contents: write   # required to create the release
 
 jobs:
   build:
@@ -26,9 +26,9 @@ jobs:
             label: Windows x64
           - os: macos-latest          # Apple Silicon (arm64)
             label: macOS Apple Silicon
-          - os: macos-15-intel        # dernier runner Intel proposé par GitHub
+          - os: macos-15-intel        # latest Intel runner offered by GitHub
             label: macOS Intel
-          - os: ubuntu-22.04          # glibc ancienne = compatible avec plus de distributions
+          - os: ubuntu-22.04          # older glibc = compatible with more distributions
             label: Linux x64
     runs-on: ${{ matrix.os }}
 
@@ -40,10 +40,10 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Dépendances
+      - name: Install dependencies
         run: python -m pip install -r requirements.txt
 
-      - name: Construction
+      - name: Build
         shell: bash
         env:
           APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
@@ -58,7 +58,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Publier la release
+    name: Publish release
     needs: build
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -68,11 +68,11 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Créer la release
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Explorateur S3 $GITHUB_REF_NAME" \
+            --title "S3 Explorer $GITHUB_REF_NAME" \
             --generate-notes

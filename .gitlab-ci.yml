@@ -1,14 +1,7 @@
-# Construit l'Explorateur S3 et publie une release GitLab avec les archives prêtes à l'emploi.
+# Builds S3 Explorer and publishes a GitLab release with ready-to-use archives.
 #
-#   Publier une version :  git tag v1.2.0 && git push origin v1.2.0   (format vX.Y.Z obligatoire)
-#   Simple essai de build : Build > Pipelines > « Run pipeline » (archives dans les artefacts des jobs)
-#
-# Machines utilisées (runners hébergés par GitLab.com) :
-#   - Linux   : tous les forfaits.
-#   - Windows : tous les forfaits, en bêta chez GitLab.
-#   - macOS   : forfaits Premium / Ultimate uniquement (bêta). Désactivé par défaut :
-#               mettre la variable CI/CD MACOS_BUILD à "true" pour l'activer.
-#               Sinon, utiliser la CI GitHub pour le Mac, ou un runner installé sur un Mac.
+#   Publish a release:  git tag v1.2.0 && git push origin v1.2.0   (vX.Y.Z format required)
+#   Test build only:    Build > Pipelines > "Run pipeline" (archives stored in job artifacts)
 
 stages: [build, release]
 
@@ -18,7 +11,6 @@ workflow:
     - if: $CI_PIPELINE_SOURCE == "web"
 
 variables:
-  # Le registre de paquets « génériques » héberge les archives ; la release pointe dessus.
   PACKAGE_REGISTRY_URL: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/explorateur-s3"
 
 .artifacts: &artifacts
@@ -31,6 +23,9 @@ variables:
 # ─── Linux ──────────────────────────────────────────────────────────────
 build:linux:
   stage: build
+  tags:
+    - shared
+    - region1
   image: python:3.12-bookworm
   <<: *artifacts
   script:
@@ -45,10 +40,15 @@ build:linux:
         done
       fi
 
-# ─── Windows ────────────────────────────────────────────────────────────
+# ─── Windows (enable only if an internal runner tagged "windows" is available) ───
 build:windows:
   stage: build
-  tags: [saas-windows-medium-amd64]
+  tags:
+    - shared
+    - region1
+    - windows
+  rules:
+    - if: $WINDOWS_BUILD == "true"
   <<: *artifacts
   script:
     - $ErrorActionPreference = "Stop"
@@ -67,11 +67,13 @@ build:windows:
         }
       }
 
-# ─── macOS (Premium / Ultimate) ────────────────────────────────────────
+# ─── macOS (enable only if an internal runner tagged "macos" is available) ───
 build:macos:
   stage: build
-  tags: [saas-macos-medium-m1]
-  image: macos-15-xcode-16
+  tags:
+    - shared
+    - region1
+    - macos
   rules:
     - if: $MACOS_BUILD == "true"
   <<: *artifacts
@@ -92,12 +94,16 @@ build:macos:
 # ─── Release ────────────────────────────────────────────────────────────
 release:
   stage: release
+  tags:
+    - shared
+    - region1
   image: registry.gitlab.com/gitlab-org/cli:latest
   rules:
     - if: $CI_COMMIT_TAG
   needs:
     - job: build:linux
     - job: build:windows
+      optional: true
     - job: build:macos
       optional: true
   variables:
@@ -110,6 +116,6 @@ release:
         LINKS="$LINKS{\"name\":\"$name\",\"url\":\"$PACKAGE_REGISTRY_URL/${CI_COMMIT_TAG#v}/$name\",\"link_type\":\"package\"},"
       done
       glab release create "$CI_COMMIT_TAG" \
-        --name "Explorateur S3 $CI_COMMIT_TAG" \
-        --notes "Archives prêtes à l’emploi pour chaque système (voir ci-dessous)." \
+        --name "S3 Explorer $CI_COMMIT_TAG" \
+        --notes "Ready-to-use archives for each operating system (see below)." \
         --assets-links "[${LINKS%,}]"
