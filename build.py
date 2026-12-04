@@ -1,4 +1,5 @@
-"""Construit l'Explorateur S3 avec Nuitka et produit une archive prête à distribuer.
+"""
+Construit l'Explorateur S3 avec Nuitka et produit une archive prête à distribuer.
 
 Nuitka compile le code Python en C puis en binaire natif. Contrairement à PyInstaller,
 il n'y a ni interpréteur embarqué extrait dans un dossier temporaire au lancement, ni
@@ -67,8 +68,11 @@ def find_output(dist: str, suffix: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--version", default=os.environ.get("APP_VERSION", "dev"),
-                        help="numéro de version mis dans le nom de l'archive (ex. 1.2.0)")
+    parser.add_argument(
+        "--version",
+        default=os.environ.get("APP_VERSION", "dev"),
+        help="numéro de version mis dans le nom de l'archive (ex. 1.2.0)",
+    )
     version = parser.parse_args().version.lstrip("vV") or "dev"
     num_version = numeric_version(version)
     system, arch = target()
