@@ -705,9 +705,8 @@ func (a *App) HasRunningTasks() bool {
 // Retourne true pour empêcher la fermeture, false pour autoriser la fermeture.
 func (a *App) beforeClose(ctx context.Context) (prevent bool) {
 	runningCount := a.taskManager.RunningTaskCount()
-	totalCount := a.taskManager.TotalTaskCount()
 
-	// 1. Tâches ou transferts en cours d'exécution
+	// Seuls les transferts ou tâches activement en cours d'exécution bloquent la fermeture
 	if runningCount > 0 {
 		var msg string
 		if runningCount == 1 {
@@ -728,29 +727,6 @@ func (a *App) beforeClose(ctx context.Context) (prevent bool) {
 			return true // Empêche la fermeture de l'application
 		}
 		a.taskManager.CancelAll()
-		return false
-	}
-
-	// 2. Si la liste des tâches n'est pas vide
-	if totalCount > 0 {
-		var msg string
-		if totalCount == 1 {
-			msg = "La liste des activités contient une tâche.\n\nVoulez-vous vraiment quitter l'application ?"
-		} else {
-			msg = fmt.Sprintf("La liste des activités contient %d tâches.\n\nVoulez-vous vraiment quitter l'application ?", totalCount)
-		}
-
-		resp, err := wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
-			Type:          wailsruntime.QuestionDialog,
-			Title:         "Tâches actives",
-			Message:       msg,
-			Buttons:       []string{"Quitter", "Annuler"},
-			DefaultButton: "Quitter",
-			CancelButton:  "Annuler",
-		})
-		if err != nil || resp != "Quitter" {
-			return true // Empêche la fermeture de l'application
-		}
 		return false
 	}
 
