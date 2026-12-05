@@ -344,6 +344,20 @@ func (c *Client) GetObjectBytes(ctx context.Context, bucket, key string, maxByte
 	return data, contentType, contentLength, nil
 }
 
+// GetObjectStream ouvre un flux de lecture direct vers un objet S3,
+// avec prise en charge optionnelle de la plage d'octets (HTTP Range, ex: "bytes=0-1024").
+// L'appelant est responsable de fermer out.Body.
+func (c *Client) GetObjectStream(ctx context.Context, bucket, key, byteRange string) (*s3.GetObjectOutput, error) {
+	input := &s3.GetObjectInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
+	}
+	if byteRange != "" {
+		input.Range = aws.String(byteRange)
+	}
+	return c.s3Client.GetObject(ctx, input)
+}
+
 // PutObject écrit un objet dans S3.
 func (c *Client) PutObject(ctx context.Context, bucket, key string, body io.Reader, size int64, contentType string) error {
 	input := &s3.PutObjectInput{

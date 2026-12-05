@@ -27,13 +27,14 @@ type BucketInfo struct {
 
 // PreviewResult contient les données d'aperçu d'un élément S3.
 type PreviewResult struct {
-	Kind        string `json:"kind"` // "image", "text", "none"
+	Kind        string `json:"kind"` // "image", "text", "video", "audio", "pdf", "none"
 	ContentType string `json:"content_type"`
 	Size        int64  `json:"size"`
 	Message     string `json:"message,omitempty"`
 	Text        string `json:"text,omitempty"`
 	Truncated   bool   `json:"truncated,omitempty"`
 	DataURL     string `json:"data_url,omitempty"`
+	URL         string `json:"url,omitempty"`
 }
 
 // FolderStats contient les statistiques de calcul récursif d'un dossier.
@@ -76,9 +77,19 @@ var (
 		".bz2": true, ".7z": true, ".rar": true, ".xz": true,
 	}
 
+	VideoExt = map[string]bool{
+		".mp4": true, ".mov": true, ".webm": true, ".m4v": true,
+		".ogv": true, ".mkv": true, ".avi": true,
+	}
+
+	AudioExt = map[string]bool{
+		".mp3": true, ".wav": true, ".ogg": true, ".flac": true,
+		".m4a": true, ".aac": true,
+	}
+
 	MediaExt = map[string]bool{
-		".mp3": true, ".wav": true, ".ogg": true, ".flac": true, ".m4a": true,
-		".mp4": true, ".mov": true, ".avi": true, ".mkv": true, ".webm": true,
+		".mp3": true, ".wav": true, ".ogg": true, ".flac": true, ".m4a": true, ".aac": true,
+		".mp4": true, ".mov": true, ".avi": true, ".mkv": true, ".webm": true, ".m4v": true, ".ogv": true,
 	}
 
 	DataExt = map[string]bool{

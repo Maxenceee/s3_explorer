@@ -110,6 +110,10 @@ export function SelectProfile(arg1) {
   return window['go']['main']['App']['SelectProfile'](arg1);
 }
 
+export function ServeHTTP(arg1, arg2) {
+  return window['go']['main']['App']['ServeHTTP'](arg1, arg2);
+}
+
 export function SetLastBucket(arg1, arg2) {
   return window['go']['main']['App']['SetLastBucket'](arg1, arg2);
 }

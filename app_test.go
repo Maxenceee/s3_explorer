@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -40,5 +42,33 @@ func TestAppBeforeCloseCompletedTasksOnly(t *testing.T) {
 	prevent := app.beforeClose(context.Background())
 	if prevent {
 		t.Fatalf("expected beforeClose to return false (allow close) when only completed tasks exist, got true")
+	}
+}
+
+func TestAppServeHTTPRouting(t *testing.T) {
+	app := NewApp()
+
+	// 1. Unknown path -> 404
+	req := httptest.NewRequest("GET", "/some/random/file.js", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Errorf("expected 404 for random path, got %d", w.Code)
+	}
+
+	// 2. /api/preview without bucket or key -> 400
+	req = httptest.NewRequest("GET", "/api/preview", nil)
+	w = httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("expected 400 for missing params, got %d", w.Code)
+	}
+
+	// 3. /api/preview with bucket & key but no active client -> 503
+	req = httptest.NewRequest("GET", "/api/preview?bucket=test&key=doc.pdf", nil)
+	w = httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("expected 503 for inactive client, got %d", w.Code)
 	}
 }

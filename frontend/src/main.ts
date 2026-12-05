@@ -832,8 +832,31 @@ async function loadInspectorThumbnail(item: models.Item) {
 
   try {
     const preview = await App.GetPreview(currentBucket!, item);
-    if (preview.kind === 'image' && preview.data_url) {
-      container.innerHTML = `<img src="${preview.data_url}" class="inspector-preview-img" alt="${escapeHtml(item.name)}" />`;
+    if (preview.kind === 'image' && (preview.data_url || preview.url)) {
+      container.innerHTML = `<img src="${preview.data_url || preview.url}" class="inspector-preview-img" alt="${escapeHtml(item.name)}" />`;
+    } else if (preview.kind === 'video' && preview.url) {
+      container.innerHTML = `
+        <video src="${preview.url}" controls preload="metadata" playsinline class="inspector-preview-video">
+          Votre navigateur ne prend pas en charge la lecture vidéo.
+        </video>`;
+    } else if (preview.kind === 'audio' && preview.url) {
+      container.innerHTML = `
+        <div class="inspector-preview-audio-wrapper">
+          <span class="icon" style="transform:scale(2.0); margin-bottom:8px;" data-icon="music"></span>
+          <audio src="${preview.url}" controls preload="metadata" class="inspector-preview-audio"></audio>
+        </div>`;
+      hydrateIcons(container);
+    } else if (preview.kind === 'pdf' && preview.url) {
+      container.innerHTML = `
+        <div class="inspector-preview-pdf-wrapper">
+          <span class="icon" style="transform:scale(2.2); color:var(--danger-color); margin-bottom:6px;" data-icon="file_pdf"></span>
+          <span class="inspector-preview-pdf-label">${escapeHtml(item.name)}</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-inspector-pdf-quicklook" style="margin-top:8px;">
+            <span class="icon" data-icon="eye"></span> Aperçu complet
+          </button>
+        </div>`;
+      hydrateIcons(container);
+      document.getElementById('btn-inspector-pdf-quicklook')?.addEventListener('click', () => openQuickLook(item));
     } else if (preview.kind === 'text' && preview.text) {
       container.innerHTML = `<pre class="inspector-preview-text">${escapeHtml(preview.text.slice(0, 500))}</pre>`;
     } else {
@@ -849,6 +872,23 @@ async function loadInspectorThumbnail(item: models.Item) {
 // ============================================================================
 // Quick Look (Spacebar Modal)
 // ============================================================================
+
+function closeQuickLook() {
+  const bodyEl = document.getElementById('quicklook-content');
+  if (bodyEl) {
+    // Mettre en pause et détacher toute vidéo ou audio en cours de lecture
+    bodyEl.querySelectorAll('video, audio').forEach(media => {
+      try {
+        const el = media as HTMLMediaElement;
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+      } catch (_) {}
+    });
+    bodyEl.innerHTML = '';
+  }
+  modalQuicklook.classList.add('hidden');
+}
 
 async function openQuickLook(item?: models.Item) {
   const target = item || getSingleSelectedItem();
@@ -871,14 +911,44 @@ async function openQuickLook(item?: models.Item) {
     return;
   }
 
-  bodyEl.innerHTML = `<div class="empty-state"><span class="icon empty-icon spin" data-icon="spinner"></span><p>Chargement...</p></div>`;
+  bodyEl.innerHTML = `<div class="empty-state"><span class="icon empty-icon spin" data-icon="spinner"></span><p>Chargement de l'aperçu...</p></div>`;
   hydrateIcons(bodyEl);
   modalQuicklook.classList.remove('hidden');
 
   try {
     const preview = await App.GetPreview(currentBucket!, target);
-    if (preview.kind === 'image' && preview.data_url) {
-      bodyEl.innerHTML = `<img src="${preview.data_url}" alt="${escapeHtml(target.name)}" />`;
+    if (preview.kind === 'image' && (preview.data_url || preview.url)) {
+      bodyEl.innerHTML = `<img src="${preview.data_url || preview.url}" alt="${escapeHtml(target.name)}" />`;
+    } else if (preview.kind === 'video' && preview.url) {
+      bodyEl.innerHTML = `
+        <video controls autoplay playsinline class="quicklook-video" src="${preview.url}">
+          Votre navigateur ne prend pas en charge la lecture de cette vidéo.
+        </video>`;
+      const videoEl = bodyEl.querySelector('video');
+      videoEl?.addEventListener('error', () => {
+        bodyEl.innerHTML = `
+          <div class="empty-state">
+            <span class="icon empty-icon" data-icon="file_video"></span>
+            <p>Ce format vidéo ne peut pas être lu directement dans l'aperçu.</p>
+            <p style="font-size:11px;color:var(--text-muted);margin-bottom:12px;">${formatSize(target.size)}</p>
+            <button class="btn btn-primary btn-sm" id="btn-quicklook-open-temp">
+              <span class="icon" data-icon="external"></span> Ouvrir avec le lecteur par défaut
+            </button>
+          </div>`;
+        hydrateIcons(bodyEl);
+        document.getElementById('btn-quicklook-open-temp')?.addEventListener('click', () => openTempFile(target));
+      });
+    } else if (preview.kind === 'audio' && preview.url) {
+      bodyEl.innerHTML = `
+        <div class="quicklook-audio-wrapper">
+          <span class="icon" style="transform:scale(3); margin-bottom:24px;" data-icon="music"></span>
+          <p style="font-size:16px; font-weight:600; margin-bottom:16px;">${escapeHtml(target.name)}</p>
+          <audio controls autoplay class="quicklook-audio" src="${preview.url}"></audio>
+        </div>`;
+      hydrateIcons(bodyEl);
+    } else if (preview.kind === 'pdf' && preview.url) {
+      bodyEl.innerHTML = `
+        <iframe src="${preview.url}" class="quicklook-pdf-frame" title="${escapeHtml(target.name)}"></iframe>`;
     } else if (preview.kind === 'text' && preview.text !== undefined) {
       bodyEl.innerHTML = `<pre>${escapeHtml(preview.text)}</pre>`;
     } else {
@@ -886,9 +956,13 @@ async function openQuickLook(item?: models.Item) {
         <div class="empty-state">
           <span class="icon empty-icon" data-icon="${target.icon}"></span>
           <p>${escapeHtml(preview.message || 'Aperçu non disponible pour ce type de fichier')}</p>
-          <p style="font-size:11px;color:var(--text-muted)">${formatSize(target.size)}</p>
+          <p style="font-size:11px;color:var(--text-muted);margin-bottom:12px;">${formatSize(target.size)}</p>
+          <button class="btn btn-secondary btn-sm" id="btn-quicklook-open-temp">
+            <span class="icon" data-icon="external"></span> Ouvrir avec l'application par défaut
+          </button>
         </div>`;
       hydrateIcons(bodyEl);
+      document.getElementById('btn-quicklook-open-temp')?.addEventListener('click', () => openTempFile(target));
     }
   } catch (err: any) {
     bodyEl.innerHTML = `<div class="empty-state"><p style="color:var(--danger-color)">Erreur: ${escapeHtml(String(err))}</p></div>`;
@@ -1903,12 +1977,32 @@ function setupKeyboardShortcuts() {
     // If an input/textarea is focused, let it handle keys
     const isInputFocused = ['INPUT', 'TEXTAREA', 'SELECT'].includes((document.activeElement?.tagName || ''));
 
-    // If a modal is open, handle Esc to close
+    // If a modal is open, handle Esc or QuickLook navigation
     const openModal = document.querySelector('.modal-backdrop:not(.hidden)');
     if (openModal) {
       if (e.key === 'Escape') {
-        openModal.classList.add('hidden');
+        if (openModal === modalQuicklook) {
+          closeQuickLook();
+        } else {
+          openModal.classList.add('hidden');
+        }
+        return;
       }
+
+      if (openModal === modalQuicklook) {
+        if (e.key === ' ') {
+          e.preventDefault();
+          closeQuickLook();
+          return;
+        }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          handleArrowNavigation(e.key === 'ArrowDown', false);
+          openQuickLook();
+          return;
+        }
+      }
+
       return;
     }
 
@@ -2013,7 +2107,11 @@ function setupKeyboardShortcuts() {
     // Spacebar Quick Look
     if (e.key === ' ') {
       e.preventDefault();
-      openQuickLook();
+      if (!modalQuicklook.classList.contains('hidden')) {
+        closeQuickLook();
+      } else {
+        openQuickLook();
+      }
       return;
     }
 
@@ -2248,7 +2346,12 @@ function setupEventListeners() {
   // Modal close buttons
   document.querySelectorAll('.modal-close').forEach(btn => {
     btn.addEventListener('click', () => {
-      btn.closest('.modal-backdrop')?.classList.add('hidden');
+      const modal = btn.closest('.modal-backdrop');
+      if (modal === modalQuicklook) {
+        closeQuickLook();
+      } else {
+        modal?.classList.add('hidden');
+      }
     });
   });
 
@@ -2256,7 +2359,11 @@ function setupEventListeners() {
   document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) {
-        backdrop.classList.add('hidden');
+        if (backdrop === modalQuicklook) {
+          closeQuickLook();
+        } else {
+          backdrop.classList.add('hidden');
+        }
       }
     });
   });

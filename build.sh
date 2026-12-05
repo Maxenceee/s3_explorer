@@ -76,8 +76,10 @@ with open("build/bin/Explorateur S3.app/Contents/Info.plist", "wb") as f:
 '
 
     # Nettoyage complet des attributs étendus Finder/iCloud qui invalident codesign
-    xattr -cr "$APP_DIR" 2>/dev/null || true
-    dot_clean "$APP_DIR" 2>/dev/null || true
+    dot_clean -m "$APP_DIR" 2>/dev/null || true
+    xattr -rc "$APP_DIR" 2>/dev/null || true
+    xattr -c "$APP_DIR" 2>/dev/null || true
+    xattr -d com.apple.FinderInfo "$APP_DIR" 2>/dev/null || true
     
     codesign --force --deep --sign - "$APP_DIR"
     

@@ -9,6 +9,7 @@ import (
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -47,8 +48,69 @@ func FetchPreview(ctx context.Context, client *s3client.Client, bucket string, i
 		Size:        size,
 	}
 
-	// 1. Image
+	previewURL := fmt.Sprintf("/api/preview?bucket=%s&key=%s", url.QueryEscape(bucket), url.QueryEscape(item.Key))
+
+	// 1. PDF
+	if ext == ".pdf" || strings.Contains(strings.ToLower(ctype), "pdf") {
+		result.Kind = "pdf"
+		result.ContentType = "application/pdf"
+		result.URL = previewURL
+		return result
+	}
+
+	// 2. Vidéo
+	if models.VideoExt[ext] || strings.HasPrefix(ctype, "video/") {
+		result.Kind = "video"
+		if ctype == "—" || strings.Contains(ctype, "octet-stream") {
+			switch ext {
+			case ".mp4", ".m4v":
+				result.ContentType = "video/mp4"
+			case ".webm":
+				result.ContentType = "video/webm"
+			case ".mov":
+				result.ContentType = "video/quicktime"
+			case ".ogv":
+				result.ContentType = "video/ogg"
+			default:
+				result.ContentType = "video/mp4"
+			}
+		} else {
+			result.ContentType = ctype
+		}
+		result.URL = previewURL
+		return result
+	}
+
+	// 3. Audio
+	if models.AudioExt[ext] || strings.HasPrefix(ctype, "audio/") {
+		result.Kind = "audio"
+		if ctype == "—" || strings.Contains(ctype, "octet-stream") {
+			switch ext {
+			case ".mp3":
+				result.ContentType = "audio/mpeg"
+			case ".wav":
+				result.ContentType = "audio/wav"
+			case ".ogg":
+				result.ContentType = "audio/ogg"
+			case ".flac":
+				result.ContentType = "audio/flac"
+			case ".m4a":
+				result.ContentType = "audio/mp4"
+			case ".aac":
+				result.ContentType = "audio/aac"
+			default:
+				result.ContentType = "audio/mpeg"
+			}
+		} else {
+			result.ContentType = ctype
+		}
+		result.URL = previewURL
+		return result
+	}
+
+	// 4. Image
 	if models.ImageExt[ext] || strings.HasPrefix(ctype, "image/") {
+		result.URL = previewURL
 		if size > PreviewImageMax {
 			result.Message = "Image trop lourde pour l’aperçu (> 20 Mo)"
 			return result
@@ -98,19 +160,19 @@ func FetchPreview(ctx context.Context, client *s3client.Client, bucket string, i
 		return result
 	}
 
-	// 2. Fichier binaire / média sans preview texte
-	if models.ArchiveExt[ext] || models.MediaExt[ext] || strings.HasPrefix(ctype, "video/") || strings.HasPrefix(ctype, "audio/") {
+	// 5. Fichier binaire / archive sans preview texte
+	if models.ArchiveExt[ext] || models.DataExt[ext] {
 		result.Message = "Pas d’aperçu disponible pour ce type de fichier"
 		return result
 	}
 
-	// 3. Fichier vide
+	// 6. Fichier vide
 	if size == 0 {
 		result.Message = "Fichier vide"
 		return result
 	}
 
-	// 4. Texte / Code
+	// 7. Texte / Code
 	data, _, _, err := client.GetObjectBytes(ctx, bucket, item.Key, PreviewTextBytes)
 	if err != nil {
 		result.Message = fmt.Sprintf("Aperçu indisponible : %s", s3client.FriendlyError(err))

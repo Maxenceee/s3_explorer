@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -731,4 +734,133 @@ func (a *App) beforeClose(ctx context.Context) (prevent bool) {
 	}
 
 	return false
+}
+
+// ServeHTTP gère les requêtes HTTP personnalisées de l'AssetServer Wails
+// (streaming de prévisualisations vidéo, audio, PDF et images).
+func (a *App) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
+	if strings.HasPrefix(req.URL.Path, "/api/preview") {
+		a.handlePreviewStream(rw, req)
+		return
+	}
+	http.NotFound(rw, req)
+}
+
+func (a *App) handlePreviewStream(rw http.ResponseWriter, req *http.Request) {
+	bucket := req.URL.Query().Get("bucket")
+	key := req.URL.Query().Get("key")
+
+	if bucket == "" || key == "" {
+		http.Error(rw, "Paramètres 'bucket' et 'key' requis", http.StatusBadRequest)
+		return
+	}
+
+	client, err := a.getClient()
+	if err != nil || client == nil {
+		http.Error(rw, "Aucun client S3 actif", http.StatusServiceUnavailable)
+		return
+	}
+
+	ext := strings.ToLower(filepath.Ext(key))
+
+	detectContentType := func(serverCtype string) string {
+		if serverCtype != "" && serverCtype != "application/octet-stream" && serverCtype != "binary/octet-stream" {
+			return serverCtype
+		}
+		switch ext {
+		case ".pdf":
+			return "application/pdf"
+		case ".mp4", ".m4v":
+			return "video/mp4"
+		case ".webm":
+			return "video/webm"
+		case ".mov":
+			return "video/quicktime"
+		case ".ogv":
+			return "video/ogg"
+		case ".mp3":
+			return "audio/mpeg"
+		case ".wav":
+			return "audio/wav"
+		case ".ogg":
+			return "audio/ogg"
+		case ".flac":
+			return "audio/flac"
+		case ".m4a":
+			return "audio/mp4"
+		case ".aac":
+			return "audio/aac"
+		case ".png":
+			return "image/png"
+		case ".jpg", ".jpeg":
+			return "image/jpeg"
+		case ".webp":
+			return "image/webp"
+		case ".gif":
+			return "image/gif"
+		case ".svg":
+			return "image/svg+xml"
+		default:
+			return "application/octet-stream"
+		}
+	}
+
+	if req.Method == http.MethodHead {
+		head, err := client.HeadObject(req.Context(), bucket, key)
+		if err != nil {
+			http.Error(rw, s3client.FriendlyError(err), http.StatusNotFound)
+			return
+		}
+
+		serverCtype := ""
+		if head.ContentType != nil {
+			serverCtype = *head.ContentType
+		}
+		rw.Header().Set("Content-Type", detectContentType(serverCtype))
+		rw.Header().Set("Accept-Ranges", "bytes")
+		filename := filepath.Base(key)
+		rw.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", filename))
+		if head.ContentLength != nil {
+			rw.Header().Set("Content-Length", strconv.FormatInt(*head.ContentLength, 10))
+		}
+		rw.WriteHeader(http.StatusOK)
+		return
+	}
+
+	byteRange := req.Header.Get("Range")
+	out, err := client.GetObjectStream(req.Context(), bucket, key, byteRange)
+	if err != nil {
+		http.Error(rw, s3client.FriendlyError(err), http.StatusInternalServerError)
+		return
+	}
+	defer out.Body.Close()
+
+	serverCtype := ""
+	if out.ContentType != nil {
+		serverCtype = *out.ContentType
+	}
+	rw.Header().Set("Content-Type", detectContentType(serverCtype))
+	rw.Header().Set("Accept-Ranges", "bytes")
+	filename := filepath.Base(key)
+	rw.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", filename))
+
+	if out.ContentRange != nil && *out.ContentRange != "" {
+		rw.Header().Set("Content-Range", *out.ContentRange)
+		if out.ContentLength != nil {
+			rw.Header().Set("Content-Length", strconv.FormatInt(*out.ContentLength, 10))
+		}
+		rw.WriteHeader(http.StatusPartialContent)
+	} else if byteRange != "" {
+		if out.ContentLength != nil {
+			rw.Header().Set("Content-Length", strconv.FormatInt(*out.ContentLength, 10))
+		}
+		rw.WriteHeader(http.StatusPartialContent)
+	} else {
+		if out.ContentLength != nil {
+			rw.Header().Set("Content-Length", strconv.FormatInt(*out.ContentLength, 10))
+		}
+		rw.WriteHeader(http.StatusOK)
+	}
+
+	_, _ = io.Copy(rw, out.Body)
 }

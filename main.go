@@ -24,7 +24,8 @@ func main() {
 		MinWidth:          880,
 		MinHeight:         560,
 		AssetServer: &assetserver.Options{
-			Assets: assets,
+			Assets:  assets,
+			Handler: app,
 		},
 		BackgroundColour: &options.RGBA{R: 246, G: 246, B: 246, A: 255},
 		OnStartup:        app.startup,
