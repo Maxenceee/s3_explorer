@@ -503,6 +503,21 @@ function isFolder(item?: models.Item | null): boolean {
   return item.type === 'folder' || item.type === 'directory';
 }
 
+function parseDateMs(item: models.Item): number {
+  const anyItem = item as any;
+  if (typeof anyItem.timestamp === 'number') return anyItem.timestamp;
+  if (anyItem.modified) {
+    const t = Date.parse(anyItem.modified);
+    if (!isNaN(t)) return t;
+  }
+  const s = item.date_str || '';
+  const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+  if (m) {
+    return new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0)).getTime();
+  }
+  return 0;
+}
+
 function applyFilterAndSort() {
   let list = Array.isArray(currentItems) ? [...currentItems] : [];
 
@@ -523,7 +538,7 @@ function applyFilterAndSort() {
     if (sortColumn === 'name') {
       comp = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
     } else if (sortColumn === 'date') {
-      comp = (a.date_str || '').localeCompare(b.date_str || '');
+      comp = parseDateMs(a) - parseDateMs(b);
     } else if (sortColumn === 'size') {
       comp = a.size - b.size;
     } else if (sortColumn === 'type') {
@@ -1690,63 +1705,94 @@ function setupResizers() {
   });
 }
 
+type ColKey = 'name' | 'date' | 'size' | 'type';
+
+const DEFAULT_COL_PCT: Record<ColKey, number> = {
+  name: 46,
+  date: 24,
+  size: 14,
+  type: 16,
+};
+
+const MIN_COL_PCT: Record<ColKey, number> = {
+  name: 18,
+  date: 10,
+  size: 8,
+  type: 8,
+};
+
+let colPercentages: Record<ColKey, number> = { ...DEFAULT_COL_PCT };
+let justResizedCol = false;
+
+function applyColumnPercentages() {
+  const contentEl = document.getElementById('content')!;
+  (Object.keys(colPercentages) as ColKey[]).forEach((col) => {
+    contentEl.style.setProperty(`--col-pct-${col}`, `${colPercentages[col].toFixed(2)}%`);
+  });
+}
+
 function setupColumnResizers() {
-  // Keep table header scroll in sync with file list horizontal scroll
-  fileListEl.addEventListener('scroll', syncHeaderScroll);
-  window.addEventListener('resize', syncHeaderScroll);
-
   const resizers = document.querySelectorAll<HTMLElement>('.col-resizer');
+  const order: ColKey[] = ['name', 'date', 'size', 'type'];
 
-  resizers.forEach(resizer => {
-    const col = resizer.dataset.col;
+  resizers.forEach((resizer) => {
+    const col = resizer.dataset.col as ColKey | undefined;
     if (!col) return;
 
-    let startX = 0;
-    let startW = 0;
-    let isResizing = false;
-
-    // Double-click to reset default width
     resizer.addEventListener('dblclick', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      resetColumnWidth(col);
+      justResizedCol = true;
+      setTimeout(() => { justResizedCol = false; }, 80);
+
+      colPercentages = { ...DEFAULT_COL_PCT };
+      applyColumnPercentages();
+      if (storeData.ui) {
+        delete storeData.ui.col_widths;
+        App.SaveUIState(storeData.ui).catch(console.error);
+      }
     });
 
     resizer.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      isResizing = true;
-      startX = e.clientX;
 
-      const headerCol = resizer.closest('.col-header') as HTMLElement;
-      startW = headerCol.offsetWidth;
+      const headerEl = document.getElementById('file-table-header')!;
+      // Largeur utile intérieure (sans les 24px de padding horizontal)
+      const usableWidth = Math.max(200, headerEl.clientWidth - 24);
+      const startX = e.clientX;
+      const startPcts = { ...colPercentages };
+
+      // Colonne voisine qui absorbe l'inverse du delta
+      const idx = order.indexOf(col);
+      const neighbor: ColKey = idx < order.length - 1 ? order[idx + 1] : 'name';
 
       resizer.classList.add('resizing');
       document.body.classList.add('col-resizing-active');
 
       const onMouseMove = (moveEvent: MouseEvent) => {
-        if (!isResizing) return;
-        const diff = moveEvent.clientX - startX;
-        let newWidth = startW + diff;
+        const deltaPx = moveEvent.clientX - startX;
+        let deltaPct = (deltaPx / usableWidth) * 100;
 
-        // Apply minimum width constraints
-        const minW = col === 'name' ? 100 : (col === 'date' ? 90 : 60);
-        newWidth = Math.max(minW, newWidth);
+        // Pour la dernière colonne ('type'), tirer vers la droite l'agrandit et réduit 'name'
+        const maxGrow = startPcts[neighbor] - MIN_COL_PCT[neighbor];
+        const maxShrink = startPcts[col] - MIN_COL_PCT[col];
+        deltaPct = Math.max(-maxShrink, Math.min(maxGrow, deltaPct));
 
-        setColumnWidth(col, newWidth);
-        syncHeaderScroll();
+        colPercentages[col] = startPcts[col] + deltaPct;
+        colPercentages[neighbor] = startPcts[neighbor] - deltaPct;
+        applyColumnPercentages();
       };
 
       const onMouseUp = () => {
-        if (isResizing) {
-          isResizing = false;
-          resizer.classList.remove('resizing');
-          document.body.classList.remove('col-resizing-active');
-          window.removeEventListener('mousemove', onMouseMove);
-          window.removeEventListener('mouseup', onMouseUp);
-          persistColumnWidths();
-          syncHeaderScroll();
-        }
+        resizer.classList.remove('resizing');
+        document.body.classList.remove('col-resizing-active');
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+
+        justResizedCol = true;
+        setTimeout(() => { justResizedCol = false; }, 80);
+        persistColumnWidths();
       };
 
       window.addEventListener('mousemove', onMouseMove);
@@ -1755,73 +1801,38 @@ function setupColumnResizers() {
   });
 }
 
-function setColumnWidth(col: string, width: number | 'auto') {
-  const contentEl = document.getElementById('content')!;
-  if (col === 'name') {
-    if (width === 'auto') {
-      contentEl.style.removeProperty('--col-flex-name');
-      contentEl.style.removeProperty('--col-w-name');
-      contentEl.style.removeProperty('--col-min-w-name');
-    } else {
-      contentEl.style.setProperty('--col-flex-name', `0 0 ${width}px`);
-      contentEl.style.setProperty('--col-w-name', `${width}px`);
-      contentEl.style.setProperty('--col-min-w-name', `${width}px`);
-    }
-  } else {
-    contentEl.style.setProperty(`--col-w-${col}`, `${width}px`);
-  }
-}
-
-function resetColumnWidth(col: string) {
-  const defaults: Record<string, number | 'auto'> = {
-    name: 'auto',
-    date: 150,
-    size: 100,
-    type: 110,
-  };
-  setColumnWidth(col, defaults[col]);
-  if (storeData.ui?.col_widths) {
-    delete storeData.ui.col_widths[col];
-  }
-  syncHeaderScroll();
-  persistColumnWidths();
-}
-
 function persistColumnWidths() {
   if (!storeData.ui) storeData.ui = new config.UIState();
-  if (!storeData.ui.col_widths) storeData.ui.col_widths = {};
-
-  const contentEl = document.getElementById('content')!;
-  const hasCustomName = !!contentEl.style.getPropertyValue('--col-w-name');
-
-  ['date', 'size', 'type'].forEach(col => {
-    const headerCol = document.querySelector(`.col-header.col-${col}`) as HTMLElement;
-    if (headerCol) {
-      storeData.ui.col_widths![col] = headerCol.offsetWidth;
-    }
-  });
-
-  if (hasCustomName) {
-    const headerCol = document.querySelector('.col-header.col-name') as HTMLElement;
-    if (headerCol) {
-      storeData.ui.col_widths!['name'] = headerCol.offsetWidth;
-    }
-  } else {
-    delete storeData.ui.col_widths!['name'];
-  }
-
+  storeData.ui.col_widths = {
+    name: Math.round(colPercentages.name * 100) / 100,
+    date: Math.round(colPercentages.date * 100) / 100,
+    size: Math.round(colPercentages.size * 100) / 100,
+    type: Math.round(colPercentages.type * 100) / 100,
+  };
   App.SaveUIState(storeData.ui).catch(console.error);
 }
 
 function applyStoredColumnWidths() {
-  if (!storeData.ui || !storeData.ui.col_widths) return;
-  const widths = storeData.ui.col_widths;
-  if (widths['date']) setColumnWidth('date', widths['date']);
-  if (widths['size']) setColumnWidth('size', widths['size']);
-  if (widths['type']) setColumnWidth('type', widths['type']);
-  if (widths['name'] && widths['name'] > 0) {
-    setColumnWidth('name', widths['name']);
+  const saved = storeData.ui?.col_widths;
+  if (!saved) {
+    colPercentages = { ...DEFAULT_COL_PCT };
+    applyColumnPercentages();
+    return;
   }
+
+  // Rétrocompatibilité si d'anciennes valeurs en pixels (> 100) étaient sauvegardées
+  const totalSaved = (saved['name'] || 0) + (saved['date'] || 0) + (saved['size'] || 0) + (saved['type'] || 0);
+  if (totalSaved > 95 && totalSaved < 105) {
+    colPercentages = {
+      name: saved['name'] ?? DEFAULT_COL_PCT.name,
+      date: saved['date'] ?? DEFAULT_COL_PCT.date,
+      size: saved['size'] ?? DEFAULT_COL_PCT.size,
+      type: saved['type'] ?? DEFAULT_COL_PCT.type,
+    };
+  } else {
+    colPercentages = { ...DEFAULT_COL_PCT };
+  }
+  applyColumnPercentages();
 }
 
 // ============================================================================
@@ -2146,7 +2157,7 @@ function setupEventListeners() {
   // Sorting columns
   document.querySelectorAll<HTMLElement>('.col-header').forEach(header => {
     header.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('.col-resizer')) return;
+      if (justResizedCol || (e.target as HTMLElement).closest('.col-resizer')) return;
       const col = header.dataset.sort as any;
       if (sortColumn === col) {
         sortAsc = !sortAsc;

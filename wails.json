@@ -7,7 +7,7 @@
   "frontend:dev:watcher": "npm run dev",
   "frontend:dev:serverUrl": "auto",
   "author": {
-    "name": "PFSF"
+    "name": "Maxence GAMA"
   },
   "info": {
     "companyName": "PFSF",

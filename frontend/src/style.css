@@ -790,13 +790,10 @@ body.resizing-active * {
   background-color: var(--bg-content);
   position: relative;
   overflow: hidden;
-  --col-w-name: auto;
-  --col-w-date: 150px;
-  --col-w-size: 100px;
-  --col-w-type: 110px;
-  --col-flex-name: 1 1 0%;
-  --col-min-w-name: 100px;
-  --table-min-w: calc(var(--col-min-w-name) + var(--col-w-date) + var(--col-w-size) + var(--col-w-type) + 24px);
+  --col-pct-name: 46%;
+  --col-pct-date: 24%;
+  --col-pct-size: 14%;
+  --col-pct-type: 16%;
 }
 
 .file-table-header {
@@ -813,10 +810,8 @@ body.resizing-active * {
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
-  width: max(100%, var(--table-min-w));
-  min-width: var(--table-min-w);
+  width: 100%;
   box-sizing: border-box;
-  will-change: transform;
 }
 
 .col-header {
@@ -829,6 +824,7 @@ body.resizing-active * {
   border-radius: var(--radius-xs);
   transition: background-color 0.1s;
   box-sizing: border-box;
+  min-width: 0;
 }
 
 .col-header:hover {
@@ -836,36 +832,32 @@ body.resizing-active * {
   color: var(--text-main);
 }
 
-.col-name {
-  flex: var(--col-flex-name, 1 1 0%);
-  width: var(--col-w-name, auto);
-  min-width: var(--col-min-w-name, 100px);
+.col-name,
+.file-col-name {
+  flex: 0 0 var(--col-pct-name);
+  width: var(--col-pct-name);
+  min-width: 0;
 }
 
-.col-date {
-  width: var(--col-w-date, 150px);
-  min-width: var(--col-w-date, 150px);
-  max-width: var(--col-w-date, 150px);
-  flex-shrink: 0;
-  text-align: left;
+.col-date,
+.file-col-date {
+  flex: 0 0 var(--col-pct-date);
+  width: var(--col-pct-date);
+  min-width: 0;
 }
 
-.col-size {
-  width: var(--col-w-size, 100px);
-  min-width: var(--col-w-size, 100px);
-  max-width: var(--col-w-size, 100px);
-  flex-shrink: 0;
-  text-align: right;
-  justify-content: flex-end;
+.col-size,
+.file-col-size {
+  flex: 0 0 var(--col-pct-size);
+  width: var(--col-pct-size);
+  min-width: 0;
 }
 
-.col-type {
-  width: var(--col-w-type, 110px);
-  min-width: var(--col-w-type, 110px);
-  max-width: var(--col-w-type, 110px);
-  flex-shrink: 0;
-  text-align: left;
-  padding-left: 12px;
+.col-type,
+.file-col-type {
+  flex: 0 0 var(--col-pct-type);
+  width: var(--col-pct-type);
+  min-width: 0;
 }
 
 .col-title {
@@ -919,7 +911,7 @@ body.col-resizing-active * {
 .file-list {
   flex: 1;
   overflow-y: auto;
-  overflow-x: auto;
+  overflow-x: hidden;
   outline: none;
   min-width: 0;
 }
@@ -935,8 +927,7 @@ body.col-resizing-active * {
   font-size: 12px;
   user-select: none;
   -webkit-user-select: none;
-  width: max(100%, var(--table-min-w));
-  min-width: var(--table-min-w);
+  width: 100%;
   box-sizing: border-box;
 }
 
@@ -989,9 +980,6 @@ body.col-resizing-active * {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: var(--col-flex-name, 1 1 0%);
-  width: var(--col-w-name, auto);
-  min-width: var(--col-min-w-name, 100px);
   overflow: hidden;
   box-sizing: border-box;
 }
@@ -1008,10 +996,6 @@ body.col-resizing-active * {
 }
 
 .file-col-date {
-  width: var(--col-w-date, 150px);
-  min-width: var(--col-w-date, 150px);
-  max-width: var(--col-w-date, 150px);
-  flex-shrink: 0;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1022,23 +1006,18 @@ body.col-resizing-active * {
 }
 
 .file-col-size {
-  width: var(--col-w-size, 100px);
-  min-width: var(--col-w-size, 100px);
-  max-width: var(--col-w-size, 100px);
-  flex-shrink: 0;
   text-align: right;
   padding-right: 10px;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   box-sizing: border-box;
 }
 
 .file-col-type {
-  width: var(--col-w-type, 110px);
-  min-width: var(--col-w-type, 110px);
-  max-width: var(--col-w-type, 110px);
-  flex-shrink: 0;
   color: var(--text-muted);
   padding-left: 12px;
   overflow: hidden;
