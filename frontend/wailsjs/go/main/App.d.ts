@@ -21,6 +21,8 @@ export function DeleteItems(arg1:string,arg2:Array<models.Item>):Promise<void>;
 
 export function DeleteProfile(arg1:string):Promise<void>;
 
+export function Disconnect():Promise<void>;
+
 export function DownloadItems(arg1:string,arg2:Array<models.Item>,arg3:string):Promise<void>;
 
 export function GetPresignedURL(arg1:string,arg2:string):Promise<string>;

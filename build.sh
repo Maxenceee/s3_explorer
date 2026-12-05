@@ -77,9 +77,9 @@ with open("build/bin/Explorateur S3.app/Contents/Info.plist", "wb") as f:
 
     # Nettoyage complet des attributs étendus Finder/iCloud qui invalident codesign
     xattr -cr "$APP_DIR" 2>/dev/null || true
-    find "$APP_DIR" -exec xattr -d com.apple.FinderInfo {} 2>/dev/null \; || true
+    dot_clean "$APP_DIR" 2>/dev/null || true
     
-    codesign --force --deep --sign - "$APP_DIR" || (xattr -cr "$APP_DIR" 2>/dev/null && codesign --force --deep --sign - "$APP_DIR")
+    codesign --force --deep --sign - "$APP_DIR"
     
     # Forcer macOS à rafraîchir le cache d'icône pour ce bundle
     touch "$APP_DIR"

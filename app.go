@@ -89,7 +89,23 @@ func (a *App) SaveProfile(name, rawCfg string, verifySSL bool) error {
 	if err := a.profileStore.SetProfile(name, p); err != nil {
 		return err
 	}
-	return a.SelectProfile(name)
+	a.clientMu.RLock()
+	isCurrent := a.currentProf == name
+	a.clientMu.RUnlock()
+	if isCurrent {
+		return a.SelectProfile(name)
+	}
+	return nil
+}
+
+// Disconnect déconnecte le profil actif.
+func (a *App) Disconnect() error {
+	a.clientMu.Lock()
+	a.client = nil
+	a.currentProf = ""
+	a.clientMu.Unlock()
+	_ = a.profileStore.SetLastProfile("")
+	return nil
 }
 
 // DeleteProfile supprime un profil.

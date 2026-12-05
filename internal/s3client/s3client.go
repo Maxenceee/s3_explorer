@@ -72,7 +72,9 @@ func NewClient(creds config.Credentials, verifySSL bool) (*Client, error) {
 	}
 
 	s3Client := s3.NewFromConfig(cfg, func(o *s3.Options) {
-		o.BaseEndpoint = aws.String(endpoint)
+		if endpoint != "" {
+			o.BaseEndpoint = aws.String(endpoint)
+		}
 		o.UsePathStyle = true
 		// On s'assure d'injecter le header Content-MD5 requis par Dell EMC ECS sur DeleteObjects
 		o.APIOptions = append(o.APIOptions, addContentMD5Middleware)

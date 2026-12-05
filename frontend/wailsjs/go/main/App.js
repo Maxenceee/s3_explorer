@@ -38,6 +38,10 @@ export function DeleteProfile(arg1) {
   return window['go']['main']['App']['DeleteProfile'](arg1);
 }
 
+export function Disconnect() {
+  return window['go']['main']['App']['Disconnect']();
+}
+
 export function DownloadItems(arg1, arg2, arg3) {
   return window['go']['main']['App']['DownloadItems'](arg1, arg2, arg3);
 }

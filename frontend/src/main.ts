@@ -1079,8 +1079,8 @@ function openAccountModal(profileName?: string) {
   testBanner.className = 'status-banner hidden';
   testBanner.textContent = '';
 
-  titleEl.textContent = isEdit ? 'Modifier le compte S3' : 'Ajouter un compte S3';
-  accNameInput.disabled = isEdit;
+  titleEl.textContent = isEdit ? `Modifier le compte « ${profileName} »` : 'Ajouter un compte S3';
+  accNameInput.disabled = false;
 
   if (isEdit && profileName) {
     const prof = storeData.profiles[profileName];
@@ -1093,14 +1093,14 @@ function openAccountModal(profileName?: string) {
       accKeyInput.value = creds.aws_access_key_id || '';
       accSecretInput.value = creds.aws_secret_access_key || '';
       accEndpointInput.value = creds.endpoint_url || '';
-      accRegionInput.value = creds.region_name || 'us-east-1';
+      accRegionInput.value = creds.region_name || '';
     }).catch(console.error);
   } else {
     accNameInput.value = '';
     accKeyInput.value = '';
     accSecretInput.value = '';
     accEndpointInput.value = '';
-    accRegionInput.value = 'us-east-1';
+    accRegionInput.value = '';
     accSslCheck.checked = true;
     accRawTextarea.value = '';
   }
@@ -1134,21 +1134,41 @@ function openAccountModal(profileName?: string) {
   // Save Profile Handler
   const btnSave = document.getElementById('btn-save-profile')!;
   btnSave.onclick = async () => {
-    const name = accNameInput.value.trim();
-    if (!name) {
+    const newName = accNameInput.value.trim();
+    if (!newName) {
       showToast('Veuillez renseigner un nom de compte', 'error');
+      return;
+    }
+
+    if (isEdit && profileName && newName !== profileName && storeData.profiles[newName]) {
+      showToast(`Un compte nommé "${newName}" existe déjà`, 'error');
+      return;
+    }
+    if (!isEdit && storeData.profiles[newName]) {
+      showToast(`Un compte nommé "${newName}" existe déjà`, 'error');
       return;
     }
 
     try {
       const rawCfg = await getModalS3Cfg();
-      await App.SaveProfile(name, rawCfg, accSslCheck.checked);
+
+      // Si le compte a été renommé, supprimer l'ancien profil
+      if (isEdit && profileName && newName !== profileName) {
+        await App.DeleteProfile(profileName);
+      }
+
+      await App.SaveProfile(newName, rawCfg, accSslCheck.checked);
       modalAccount.classList.add('hidden');
-      showToast(`Compte "${name}" enregistré`, 'success');
+      showToast(isEdit ? `Compte "${newName}" modifié` : `Compte "${newName}" enregistré`, 'success');
 
       storeData = await App.GetStoreData();
       renderProfiles();
-      await switchProfile(name);
+
+      // Si c'était le profil actuellement actif ou un nouveau profil créé, basculer dessus
+      const wasCurrent = isEdit && profileName === currentProfileName;
+      if (!isEdit || wasCurrent) {
+        await switchProfile(newName);
+      }
     } catch (err: any) {
       showToast(`Erreur sauvegarde: ${err}`, 'error');
     }
@@ -1167,7 +1187,7 @@ async function getModalS3Cfg(): Promise<string> {
     aws_access_key_id: (document.getElementById('acc-access-key') as HTMLInputElement).value.trim(),
     aws_secret_access_key: (document.getElementById('acc-secret-key') as HTMLInputElement).value.trim(),
     endpoint_url: (document.getElementById('acc-endpoint') as HTMLInputElement).value.trim(),
-    region_name: (document.getElementById('acc-region') as HTMLInputElement).value.trim() || 'us-east-1',
+    region_name: (document.getElementById('acc-region') as HTMLInputElement).value.trim(),
   });
 
   return await App.BuildS3Cfg(creds);
@@ -1186,7 +1206,46 @@ function switchAccountTab(tabId: string) {
     getModalS3Cfg().then(cfg => {
       (document.getElementById('acc-raw-cfg') as HTMLTextAreaElement).value = cfg;
     }).catch(console.error);
+  } else if (tabId === 'tab-form') {
+    const rawVal = (document.getElementById('acc-raw-cfg') as HTMLTextAreaElement).value.trim();
+    if (rawVal) {
+      App.ParseS3Cfg(rawVal).then(creds => {
+        (document.getElementById('acc-access-key') as HTMLInputElement).value = creds.aws_access_key_id || '';
+        (document.getElementById('acc-secret-key') as HTMLInputElement).value = creds.aws_secret_access_key || '';
+        (document.getElementById('acc-endpoint') as HTMLInputElement).value = creds.endpoint_url || '';
+        (document.getElementById('acc-region') as HTMLInputElement).value = creds.region_name || '';
+      }).catch(console.error);
+    }
   }
+}
+
+async function disconnectProfile() {
+  try {
+    await (App as any).Disconnect();
+  } catch (err: any) {
+    console.error('Erreur déconnexion:', err);
+  }
+  currentProfileName = null;
+  currentBucket = null;
+  currentPrefix = '';
+  currentItems = [];
+  selectedKeys.clear();
+  navHistory = [];
+  navIndex = -1;
+
+  connectionDot.className = 'dot dot-disconnected';
+  connectionStatusText.textContent = 'Non connecté';
+  btnAddBucket.disabled = true;
+  sslBadge.classList.add('hidden');
+
+  bucketListEl.innerHTML = '<div class="sidebar-item" style="color:var(--text-muted); cursor:default;">Aucun compte sélectionné</div>';
+  fileListEl.innerHTML = '';
+  renderProfiles();
+  updateBreadcrumb();
+  updateSelectionUI();
+  updateInspector();
+  updateNavButtons();
+  showToast('Compte déconnecté', 'info');
 }
 
 // ============================================================================
@@ -1194,17 +1253,35 @@ function switchAccountTab(tabId: string) {
 // ============================================================================
 
 function showProfileContextMenu(x: number, y: number, profileName: string) {
+  const isConnected = profileName === currentProfileName && connectionDot.classList.contains('dot-connected');
+
   ctxMenu.innerHTML = `
-    <div class="ctx-item" id="ctx-prof-connect"><span class="icon" data-icon="server"></span> Se connecter</div>
+    ${isConnected ? `
+      <div class="ctx-item" id="ctx-prof-refresh"><span class="icon" data-icon="refresh"></span> Actualiser les buckets</div>
+      <div class="ctx-item" id="ctx-prof-disconnect"><span class="icon" data-icon="power"></span> Se déconnecter</div>
+    ` : `
+      <div class="ctx-item" id="ctx-prof-connect"><span class="icon" data-icon="server"></span> Se connecter</div>
+    `}
+    <div class="ctx-sep"></div>
     <div class="ctx-item" id="ctx-prof-edit"><span class="icon" data-icon="pencil"></span> Modifier...</div>
     <div class="ctx-sep"></div>
-    <div class="ctx-item" id="ctx-prof-delete" style="color:var(--danger-color)"><span class="icon" data-icon="trash"></span> Supprimer</div>
+    <div class="ctx-item danger" id="ctx-prof-delete"><span class="icon" data-icon="trash"></span> Supprimer...</div>
   `;
   hydrateIcons(ctxMenu);
 
   document.getElementById('ctx-prof-connect')?.addEventListener('click', () => {
     closeContextMenu();
     switchProfile(profileName);
+  });
+
+  document.getElementById('ctx-prof-refresh')?.addEventListener('click', () => {
+    closeContextMenu();
+    loadBuckets(currentBucket || undefined);
+  });
+
+  document.getElementById('ctx-prof-disconnect')?.addEventListener('click', () => {
+    closeContextMenu();
+    disconnectProfile();
   });
 
   document.getElementById('ctx-prof-edit')?.addEventListener('click', () => {
@@ -1214,17 +1291,13 @@ function showProfileContextMenu(x: number, y: number, profileName: string) {
 
   document.getElementById('ctx-prof-delete')?.addEventListener('click', () => {
     closeContextMenu();
-    if (confirm(`Supprimer le profil "${profileName}" ?`)) {
+    if (confirm(`Supprimer le compte "${profileName}" ?\n\nSeule la configuration enregistrée dans l'application est supprimée. Les données sur le serveur ne sont pas touchées.`)) {
       App.DeleteProfile(profileName).then(async () => {
-        showToast(`Profil "${profileName}" supprimé`, 'info');
+        showToast(`Compte "${profileName}" supprimé`, 'info');
         storeData = await App.GetStoreData();
         renderProfiles();
         if (currentProfileName === profileName) {
-          currentProfileName = null;
-          currentBucket = null;
-          fileListEl.innerHTML = '';
-          connectionDot.className = 'dot dot-disconnected';
-          connectionStatusText.textContent = 'Non connecté';
+          disconnectProfile();
         }
       }).catch(err => showToast(`Erreur: ${err}`, 'error'));
     }
@@ -1967,7 +2040,7 @@ function setupEventListeners() {
   // Pointerdown outside ctxMenu or dropdowns to dismiss quickly
   window.addEventListener('pointerdown', (e) => {
     const target = e.target as HTMLElement;
-    if (!target.closest('#context-menu')) {
+    if (!target.closest('#ctx-menu')) {
       closeContextMenu();
     }
     const uploadDropdown = document.getElementById('dropdown-upload');

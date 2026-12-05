@@ -235,7 +235,6 @@ func (s *ProfileStore) Save() error {
 func (s *ProfileStore) SetProfile(name string, profile Profile) error {
 	s.mu.Lock()
 	s.data.Profiles[name] = profile
-	s.data.LastProfile = &name
 	s.mu.Unlock()
 	return s.Save()
 }
@@ -259,7 +258,11 @@ func (s *ProfileStore) DeleteProfile(name string) error {
 // SetLastProfile met à jour le dernier profil sélectionné.
 func (s *ProfileStore) SetLastProfile(name string) error {
 	s.mu.Lock()
-	s.data.LastProfile = &name
+	if name == "" {
+		s.data.LastProfile = nil
+	} else {
+		s.data.LastProfile = &name
+	}
 	s.mu.Unlock()
 	return s.Save()
 }
@@ -322,9 +325,6 @@ func ParseS3CfgContent(content string) (Credentials, error) {
 		useHTTPS = strings.ToLower(val) == "true"
 	}
 	region := props["bucket_location"]
-	if region == "" {
-		region = "us-east-1"
-	}
 
 	if accessKey == "" || secretKey == "" {
 		return Credentials{}, fmt.Errorf("access_key ou secret_key introuvable dans la configuration")
@@ -352,14 +352,14 @@ var httpRegex = regexp.MustCompile(`(?i)^https?://`)
 // BuildS3Cfg reconstruit la chaîne de configuration .s3cfg.
 func BuildS3Cfg(creds Credentials) string {
 	url := strings.TrimSpace(creds.EndpointURL)
+	if url == "" {
+		url = "https://s3.amazonaws.com"
+	}
 	useHTTPS := !strings.HasPrefix(strings.ToLower(url), "http://")
 	host := httpRegex.ReplaceAllString(url, "")
 	host = strings.TrimRight(host, "/")
 
-	region := creds.RegionName
-	if region == "" {
-		region = "us-east-1"
-	}
+	region := strings.TrimSpace(creds.RegionName)
 
 	useHTTPSStr := "False"
 	if useHTTPS {
