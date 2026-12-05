@@ -1,12 +1,9 @@
-# Construit l'Explorateur S3 avec Nuitka (binaire natif, peu signalé par les antivirus)
-# pour Windows, macOS (Apple Silicon et Intel) et Linux, puis publie une release GitHub.
+# Construit l'Explorateur S3 avec Go & Wails v2 (binaire natif multiplateforme)
+# pour Windows, macOS (Universel Apple Silicon & Intel) et Linux, puis publie une release GitHub.
 #
 #   Publier une version :  git tag v1.2.0 && git push origin v1.2.0
 #   Simple essai de build : onglet Actions > « Build & Release » > Run workflow
 #                           (les archives sont alors téléchargeables dans le résumé du run)
-#
-# Note : Nuitka compile en code natif ; chaque build dure plusieurs minutes (bien plus que
-#        PyInstaller). Le cache Nuitka ci-dessous accélère les builds suivants.
 
 name: Build & Release
 
@@ -16,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # nécessaire pour créer la release
+  contents: write # Nécessaire pour créer la release GitHub
 
 jobs:
   build:
@@ -26,54 +23,103 @@ jobs:
       matrix:
         include:
           - os: windows-latest
+            platform: windows/amd64
             label: Windows x64
-          - os: macos-latest          # Apple Silicon (arm64)
-            label: macOS Apple Silicon
-          - os: macos-15-intel        # dernier runner Intel proposé par GitHub
-            label: macOS Intel
-          - os: ubuntu-22.04          # glibc ancienne = compatible avec plus de distributions
+          - os: macos-latest
+            platform: darwin/universal
+            label: macOS Universel
+          - os: ubuntu-22.04
+            platform: linux/amd64
             label: Linux x64
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v5
+      - name: Extraire le dépôt
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v6
+      - name: Configurer Go
+        uses: actions/setup-go@v5
         with:
-          python-version: "3.12"
-          cache: pip
+          go-version: "1.23"
+          cache: true
 
-      # Nuitka a besoin de patchelf pour produire un dossier autonome sous Linux.
-      - name: Outils de build (Linux)
+      - name: Configurer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Installer les dépendances Linux (GTK3 & WebKit2GTK)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y patchelf
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev build-essential
 
-      # Accélère les builds suivants (le compilateur C réutilise ses objets).
-      - name: Cache Nuitka
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/Nuitka
-            ~/Library/Caches/Nuitka
-            ${{ runner.os == 'Windows' && 'C:\Users\runneradmin\AppData\Local\Nuitka\Nuitka\Cache' || '' }}
-          key: nuitka-${{ matrix.os }}-${{ hashFiles('requirements.txt') }}
-          restore-keys: nuitka-${{ matrix.os }}-
+      - name: Installer Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
 
-      - name: Dépendances
-        run: python -m pip install -r requirements.txt
+      - name: Installer les dépendances frontend
+        run: |
+          cd frontend
+          npm ci
 
-      - name: Construction
+      - name: Déterminer la version
+        id: version
         shell: bash
-        env:
-          APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
-        run: python build.py --mode release --version "$APP_VERSION"
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            VER="${{ github.ref_name }}"
+          else
+            VER="dev-${{ github.run_number }}"
+          fi
+          echo "APP_VERSION=${VER#v}" >> $GITHUB_OUTPUT
+          echo "TAG_NAME=${VER}" >> $GITHUB_OUTPUT
 
-      - uses: actions/upload-artifact@v4
+      - name: Construction Wails
+        shell: bash
+        run: |
+          wails build -platform ${{ matrix.platform }} -clean
+
+      - name: Packaging macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p dist
+          APP_DIR="build/bin/Explorateur S3.app"
+          
+          # Nettoyage des attributs étendus et signature ad-hoc
+          xattr -cr "$APP_DIR" || true
+          codesign --force --deep --sign - "$APP_DIR"
+          
+          ARCHIVE="dist/Explorateur-S3-${{ steps.version.outputs.APP_VERSION }}-macos-universal.zip"
+          ditto -c -k --keepParent "$APP_DIR" "$ARCHIVE"
+          echo "Archive créée : $ARCHIVE"
+
+      - name: Packaging Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist
+          $archive = "dist/Explorateur-S3-${{ steps.version.outputs.APP_VERSION }}-windows-x64.zip"
+          Compress-Archive -LiteralPath "build/bin/Explorateur S3.exe" -DestinationPath $archive -Force
+          Write-Host "Archive créée : $archive"
+
+      - name: Packaging Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p dist
+          BIN_NAME="build/bin/Explorateur S3"
+          ARCHIVE="dist/Explorateur-S3-${{ steps.version.outputs.APP_VERSION }}-linux-x64.tar.gz"
+          tar -czf "$ARCHIVE" -C "build/bin" "Explorateur S3"
+          echo "Archive créée : $ARCHIVE"
+
+      - name: Téléverser l'artefact
+        uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}
-          path: |
-            dist/Explorateur-S3-*.zip
-            dist/Explorateur-S3-*.tar.gz
+          path: dist/*
           if-no-files-found: error
 
   release:
@@ -82,12 +128,13 @@ jobs:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Télécharger les artefacts
+        uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
-      - name: Créer la release
+      - name: Créer la release GitHub
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
