@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Explorateur S3",
+  "outputfilename": "Explorateur S3",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "PFSF"
+  },
+  "info": {
+    "companyName": "PFSF",
+    "productName": "Explorateur S3",
+    "productVersion": "1.0.0",
+    "copyright": "Open Source - Licence MIT",
+    "comments": "Explorateur S3 - client de bureau pour stockages S3"
+  }
+}
