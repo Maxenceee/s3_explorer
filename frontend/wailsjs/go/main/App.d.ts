@@ -33,6 +33,8 @@ export function GetStoreData():Promise<config.StoreData>;
 
 export function GetTasks():Promise<Array<models.TaskInfo>>;
 
+export function HasRunningTasks():Promise<boolean>;
+
 export function ListBuckets():Promise<Array<models.BucketInfo>>;
 
 export function ListObjects(arg1:string,arg2:string):Promise<Array<models.Item>>;

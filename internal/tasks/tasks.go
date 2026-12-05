@@ -142,6 +142,37 @@ func (m *Manager) CancelTask(id string) {
 	m.mu.RUnlock()
 }
 
+// CancelAll interrompt toutes les tâches en cours d'exécution.
+func (m *Manager) CancelAll() {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, t := range m.tasks {
+		if t.Status == "running" && t.cancelFunc != nil {
+			t.cancelFunc()
+		}
+	}
+}
+
+// RunningTaskCount retourne le nombre de tâches en cours d'exécution.
+func (m *Manager) RunningTaskCount() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	count := 0
+	for _, t := range m.tasks {
+		if t.Status == "running" {
+			count++
+		}
+	}
+	return count
+}
+
+// TotalTaskCount retourne le nombre total de tâches dans la liste.
+func (m *Manager) TotalTaskCount() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return len(m.tasks)
+}
+
 // ClearFinished supprime les tâches terminées, en erreur ou annulées.
 func (m *Manager) ClearFinished() {
 	m.mu.Lock()

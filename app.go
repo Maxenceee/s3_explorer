@@ -525,10 +525,12 @@ func (a *App) UploadPaths(bucket, prefix string, paths []string) error {
 				totalBytes += fi.Size()
 			} else {
 				baseDirName := filepath.Base(p)
+				hasFiles := false
 				_ = filepath.WalkDir(p, func(currPath string, d fs.DirEntry, err error) error {
 					if err != nil || d.IsDir() {
 						return nil
 					}
+					hasFiles = true
 					info, err := d.Info()
 					if err != nil {
 						return nil
@@ -544,6 +546,10 @@ func (a *App) UploadPaths(bucket, prefix string, paths []string) error {
 					totalBytes += info.Size()
 					return nil
 				})
+				if !hasFiles {
+					dirKey := fmt.Sprintf("%s%s/", prefix, baseDirName)
+					_ = client.PutObject(ctx, bucket, dirKey, strings.NewReader(""), 0, "application/x-directory")
+				}
 			}
 		}
 
@@ -688,4 +694,65 @@ func (a *App) CancelTask(id string) {
 // ClearFinishedTasks supprime les tâches terminées.
 func (a *App) ClearFinishedTasks() {
 	a.taskManager.ClearFinished()
+}
+
+// HasRunningTasks indique si des tâches sont actuellement en cours d'exécution.
+func (a *App) HasRunningTasks() bool {
+	return a.taskManager.RunningTaskCount() > 0
+}
+
+// beforeClose est appelé par Wails avant la fermeture de l'application (croix rouge, Cmd+Q, Alt+F4).
+// Retourne true pour empêcher la fermeture, false pour autoriser la fermeture.
+func (a *App) beforeClose(ctx context.Context) (prevent bool) {
+	runningCount := a.taskManager.RunningTaskCount()
+	totalCount := a.taskManager.TotalTaskCount()
+
+	// 1. Tâches ou transferts en cours d'exécution
+	if runningCount > 0 {
+		var msg string
+		if runningCount == 1 {
+			msg = "Un transfert ou une tâche est actuellement en cours d'exécution.\n\nSi vous quittez maintenant, cette opération sera interrompue.\nVoulez-vous vraiment quitter l'application ?"
+		} else {
+			msg = fmt.Sprintf("%d transferts ou tâches sont actuellement en cours d'exécution.\n\nSi vous quittez maintenant, ces opérations seront interrompues.\nVoulez-vous vraiment quitter l'application ?", runningCount)
+		}
+
+		resp, err := wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
+			Type:          wailsruntime.QuestionDialog,
+			Title:         "Transferts en cours",
+			Message:       msg,
+			Buttons:       []string{"Quitter", "Continuer l'exécution"},
+			DefaultButton: "Continuer l'exécution",
+			CancelButton:  "Continuer l'exécution",
+		})
+		if err != nil || resp != "Quitter" {
+			return true // Empêche la fermeture de l'application
+		}
+		a.taskManager.CancelAll()
+		return false
+	}
+
+	// 2. Si la liste des tâches n'est pas vide
+	if totalCount > 0 {
+		var msg string
+		if totalCount == 1 {
+			msg = "La liste des activités contient une tâche.\n\nVoulez-vous vraiment quitter l'application ?"
+		} else {
+			msg = fmt.Sprintf("La liste des activités contient %d tâches.\n\nVoulez-vous vraiment quitter l'application ?", totalCount)
+		}
+
+		resp, err := wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
+			Type:          wailsruntime.QuestionDialog,
+			Title:         "Tâches actives",
+			Message:       msg,
+			Buttons:       []string{"Quitter", "Annuler"},
+			DefaultButton: "Quitter",
+			CancelButton:  "Annuler",
+		})
+		if err != nil || resp != "Quitter" {
+			return true // Empêche la fermeture de l'application
+		}
+		return false
+	}
+
+	return false
 }

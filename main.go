@@ -28,6 +28,11 @@ func main() {
 		},
 		BackgroundColour: &options.RGBA{R: 246, G: 246, B: 246, A: 255},
 		OnStartup:        app.startup,
+		OnBeforeClose:    app.beforeClose,
+		DragAndDrop: &options.DragAndDrop{
+			EnableFileDrop:     true,
+			DisableWebViewDrop: false,
+		},
 		Bind: []interface{}{
 			app,
 		},

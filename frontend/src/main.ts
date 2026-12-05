@@ -30,6 +30,8 @@ let sortAsc: boolean = true;
 let searchQuery: string = '';
 
 let activeTasks: models.TaskInfo[] = [];
+let lastDropTargetPrefix: string | null = null;
+let lastDropTime: number = 0;
 
 // ============================================================================
 // DOM Elements
@@ -124,7 +126,13 @@ async function init() {
 
   // Listen to background task updates from Go
   EventsOn('tasks:update', (tasks: models.TaskInfo[]) => {
+    const prevRunning = (activeTasks || []).filter(t => t.status === 'running');
     updateTasks(tasks);
+    const nowRunning = (tasks || []).filter(t => t.status === 'running');
+    // Si un ou plusieurs transferts viennent de se terminer, rafraîchir l'affichage du dossier courant
+    if (prevRunning.length > 0 && nowRunning.length === 0 && currentBucket) {
+      refreshCurrentView();
+    }
   });
 
   EventsOn('tasks:toast', (data: { message: string; level: string }) => {
@@ -144,18 +152,25 @@ async function init() {
       y = data.y ?? -1;
     }
 
-    if (!currentBucket || paths.length === 0) return;
+    if (paths.length === 0) return;
 
-    // Détection du dépôt sur un dossier cible dans la liste
+    if (!currentBucket) {
+      showToast("Veuillez d'abord sélectionner un bucket pour importer des fichiers", 'warning');
+      return;
+    }
+
+    // Détection du dossier cible :
+    // 1. Priorité au dossier identifié par le drag/drop DOM
     let targetPrefix = currentPrefix;
-    if (x >= 0 && y >= 0) {
+    if (lastDropTargetPrefix && (Date.now() - lastDropTime < 2500)) {
+      targetPrefix = lastDropTargetPrefix;
+      lastDropTargetPrefix = null;
+    } else if (x >= 0 && y >= 0) {
+      // 2. Coordonnées de drop fournies par Wails
       const el = document.elementFromPoint(x, y);
-      const row = el?.closest('.file-row') as HTMLElement | null;
+      const row = el?.closest('.file-row.is-folder') as HTMLElement | null;
       if (row && row.dataset.key) {
-        const item = filteredItems.find(i => i.key === row.dataset.key);
-        if (item && isFolder(item)) {
-          targetPrefix = item.key;
-        }
+        targetPrefix = row.dataset.key;
       }
     }
 
@@ -1503,17 +1518,30 @@ function renderTasksList() {
     const item = document.createElement('div');
     item.className = 'task-item';
 
-    const pct = Math.round(task.progress || 0);
-    const statusClass = task.status === 'completed' ? 'completed' : (task.status === 'failed' ? 'failed' : '');
+    const pct = task.progress >= 0 ? Math.min(100, Math.max(0, Math.round(task.progress * 100))) : 0;
+    const isDone = task.status === 'done' || task.status === 'completed';
+    const isError = task.status === 'error' || task.status === 'failed';
+    const isCancelled = task.status === 'cancelled';
+    const statusClass = isDone ? 'completed' : (isError || isCancelled ? 'failed' : '');
 
     let speedEta = '';
     if (task.status === 'running') {
       const speedStr = task.speed > 0 ? `${formatSize(task.speed)}/s` : '';
       const etaStr = task.eta > 0 ? `${task.eta}s` : '';
       speedEta = [speedStr, etaStr].filter(Boolean).join(' • ');
+    } else if (isDone) {
+      speedEta = 'Terminé';
+    } else if (isError) {
+      speedEta = 'Échoué';
+    } else if (isCancelled) {
+      speedEta = 'Annulé';
     } else {
-      speedEta = task.status === 'completed' ? 'Terminé' : (task.status === 'failed' ? 'Échoué' : task.status);
+      speedEta = task.status;
     }
+
+    const detailText = task.bytes_total > 0
+      ? `${formatSize(task.bytes_done)} / ${formatSize(task.bytes_total)} (${pct}%)`
+      : (task.detail || (isDone ? 'Terminé' : ''));
 
     item.innerHTML = `
       <div class="task-item-top">
@@ -1525,10 +1553,10 @@ function renderTasksList() {
         ` : ''}
       </div>
       <div class="task-progress-bar">
-        <div class="task-progress-fill ${statusClass}" style="width: ${pct}%"></div>
+        <div class="task-progress-fill ${statusClass}" style="width: ${isDone ? 100 : pct}%"></div>
       </div>
       <div class="task-detail">
-        <span>${formatSize(task.bytes_done)} / ${formatSize(task.bytes_total)} (${pct}%)</span>
+        <span>${escapeHtml(detailText)}</span>
         <span>${escapeHtml(speedEta)}</span>
       </div>
     `;
@@ -1557,6 +1585,7 @@ function toggleTasksPanel() {
 
 function setupDragAndDrop() {
   let dragCounter = 0;
+  let currentTargetKey: string | null = null;
 
   function clearDropTargets() {
     fileListEl.querySelectorAll('.file-row.drop-target').forEach(el => el.classList.remove('drop-target'));
@@ -1575,6 +1604,7 @@ function setupDragAndDrop() {
     dragCounter--;
     if (dragCounter <= 0) {
       dragCounter = 0;
+      currentTargetKey = null;
       dropOverlay.classList.add('hidden');
       clearDropTargets();
     }
@@ -1587,32 +1617,58 @@ function setupDragAndDrop() {
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const folderRow = el ? (el.closest('.file-row.is-folder') as HTMLElement | null) : null;
 
-    clearDropTargets();
     if (folderRow) {
-      folderRow.classList.add('drop-target');
       const key = folderRow.dataset.key || '';
-      const folderName = key.replace(/\/$/, '').split('/').pop() || 'dossier';
-      dropOverlay.innerHTML = `
-        <span class="icon" data-icon="folder" style="font-size:32px"></span>
-        <div style="font-size: 15px; font-weight: 500;">Déposer pour importer dans « ${escapeHtml(folderName)} »</div>
-      `;
-      hydrateIcons(dropOverlay);
+      if (currentTargetKey !== key) {
+        clearDropTargets();
+        folderRow.classList.add('drop-target');
+        currentTargetKey = key;
+        const folderName = key.replace(/\/$/, '').split('/').pop() || 'dossier';
+        dropOverlay.innerHTML = `
+          <div class="drop-message">
+            <span class="icon large-icon" data-icon="folder" style="font-size:32px"></span>
+            <div style="font-size: 15px; font-weight: 500;">Déposer pour importer dans « ${escapeHtml(folderName)} »</div>
+          </div>
+        `;
+        hydrateIcons(dropOverlay);
+      }
     } else {
-      const currentName = currentPrefix ? `« ${currentPrefix.replace(/\/$/, '').split('/').pop()} »` : 'la racine';
-      dropOverlay.innerHTML = `
-        <span class="icon" data-icon="upload" style="font-size:32px"></span>
-        <div style="font-size: 15px; font-weight: 500;">Déposer pour importer dans ${escapeHtml(currentName)}</div>
-      `;
-      hydrateIcons(dropOverlay);
+      if (currentTargetKey !== '__root__') {
+        clearDropTargets();
+        currentTargetKey = '__root__';
+        const currentName = currentPrefix ? `« ${currentPrefix.replace(/\/$/, '').split('/').pop()} »` : 'la racine';
+        dropOverlay.innerHTML = `
+          <div class="drop-message">
+            <span class="icon large-icon" data-icon="upload" style="font-size:32px"></span>
+            <div style="font-size: 15px; font-weight: 500;">Déposer pour importer dans ${escapeHtml(currentName)}</div>
+          </div>
+        `;
+        hydrateIcons(dropOverlay);
+      }
     }
   });
 
   window.addEventListener('drop', (e) => {
     e.preventDefault();
     dragCounter = 0;
+    currentTargetKey = null;
+
+    const activeTarget = fileListEl.querySelector('.file-row.drop-target') as HTMLElement | null;
+    if (activeTarget && activeTarget.dataset.key) {
+      lastDropTargetPrefix = activeTarget.dataset.key;
+    } else {
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const folderRow = el?.closest('.file-row.is-folder') as HTMLElement | null;
+      if (folderRow && folderRow.dataset.key) {
+        lastDropTargetPrefix = folderRow.dataset.key;
+      } else {
+        lastDropTargetPrefix = null;
+      }
+    }
+    lastDropTime = Date.now();
+
     dropOverlay.classList.add('hidden');
     clearDropTargets();
-    // Note: Wails handles file paths via EventsOn("app:filedrop") hook
   });
 }
 
@@ -2237,13 +2293,14 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#039;');
 }
 
-function showToast(message: string, level: 'success' | 'error' | 'info' = 'info') {
+function showToast(message: string, level: 'success' | 'error' | 'info' | 'warning' = 'info') {
   const toast = document.createElement('div');
   toast.className = `toast toast-${level}`;
 
   let iconName = 'activity';
   if (level === 'success') iconName = 'check';
   if (level === 'error') iconName = 'alert';
+  if (level === 'warning') iconName = 'alert';
 
   toast.innerHTML = `
     <span class="icon" data-icon="${iconName}"></span>

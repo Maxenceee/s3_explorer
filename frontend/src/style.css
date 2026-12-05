@@ -794,6 +794,7 @@ body.resizing-active * {
   --col-pct-date: 24%;
   --col-pct-size: 14%;
   --col-pct-type: 16%;
+  --wails-drop-target: drop;
 }
 
 .file-table-header {
@@ -1062,6 +1063,7 @@ body.col-resizing-active * {
   z-index: 50;
   pointer-events: none;
   transition: opacity 0.15s ease;
+  --wails-drop-target: drop;
 }
 
 .drop-message {
@@ -1729,6 +1731,10 @@ body.col-resizing-active * {
 
 .toast.toast-info {
   border-left: 3px solid var(--accent-color);
+}
+
+.toast.toast-warning {
+  border-left: 3px solid var(--warning-color);
 }
 
 /* Animations */

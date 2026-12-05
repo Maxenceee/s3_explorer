@@ -62,6 +62,10 @@ export function GetTasks() {
   return window['go']['main']['App']['GetTasks']();
 }
 
+export function HasRunningTasks() {
+  return window['go']['main']['App']['HasRunningTasks']();
+}
+
 export function ListBuckets() {
   return window['go']['main']['App']['ListBuckets']();
 }
