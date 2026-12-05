@@ -472,7 +472,8 @@ async function refreshCurrentView() {
   hydrateIcons(fileListEl);
 
   try {
-    currentItems = await App.ListObjects(currentBucket, currentPrefix);
+    const res = await App.ListObjects(currentBucket, currentPrefix);
+    currentItems = Array.isArray(res) ? res : [];
     applyFilterAndSort();
   } catch (err: any) {
     fileListEl.innerHTML = `
@@ -495,7 +496,7 @@ function isFolder(item?: models.Item | null): boolean {
 }
 
 function applyFilterAndSort() {
-  let list = [...currentItems];
+  let list = Array.isArray(currentItems) ? [...currentItems] : [];
 
   if (searchQuery.trim() !== '') {
     const q = searchQuery.toLowerCase().trim();
@@ -1680,9 +1681,11 @@ function setColumnWidth(col: string, width: number | 'auto') {
     if (width === 'auto') {
       contentEl.style.removeProperty('--col-flex-name');
       contentEl.style.removeProperty('--col-w-name');
+      contentEl.style.removeProperty('--col-min-w-name');
     } else {
       contentEl.style.setProperty('--col-flex-name', `0 0 ${width}px`);
       contentEl.style.setProperty('--col-w-name', `${width}px`);
+      contentEl.style.setProperty('--col-min-w-name', `${width}px`);
     }
   } else {
     contentEl.style.setProperty(`--col-w-${col}`, `${width}px`);
@@ -1697,6 +1700,9 @@ function resetColumnWidth(col: string) {
     type: 110,
   };
   setColumnWidth(col, defaults[col]);
+  if (col === 'name' && storeData.ui?.col_widths) {
+    delete storeData.ui.col_widths['name'];
+  }
   persistColumnWidths();
 }
 
@@ -1704,12 +1710,24 @@ function persistColumnWidths() {
   if (!storeData.ui) storeData.ui = new config.UIState();
   if (!storeData.ui.col_widths) storeData.ui.col_widths = {};
 
-  ['name', 'date', 'size', 'type'].forEach(col => {
+  const contentEl = document.getElementById('content')!;
+  const hasCustomName = !!contentEl.style.getPropertyValue('--col-w-name');
+
+  ['date', 'size', 'type'].forEach(col => {
     const headerCol = document.querySelector(`.col-header.col-${col}`) as HTMLElement;
     if (headerCol) {
       storeData.ui.col_widths![col] = headerCol.offsetWidth;
     }
   });
+
+  if (hasCustomName) {
+    const headerCol = document.querySelector('.col-header.col-name') as HTMLElement;
+    if (headerCol) {
+      storeData.ui.col_widths!['name'] = headerCol.offsetWidth;
+    }
+  } else {
+    delete storeData.ui.col_widths!['name'];
+  }
 
   App.SaveUIState(storeData.ui).catch(console.error);
 }

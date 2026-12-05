@@ -785,7 +785,8 @@ body.resizing-active * {
 .content {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   background-color: var(--bg-content);
   position: relative;
   overflow: hidden;
@@ -794,6 +795,7 @@ body.resizing-active * {
   --col-w-size: 100px;
   --col-w-type: 110px;
   --col-flex-name: 1 1 0%;
+  --col-min-w-name: 120px;
 }
 
 .file-table-header {
@@ -810,6 +812,9 @@ body.resizing-active * {
   overflow-x: hidden;
   user-select: none;
   -webkit-user-select: none;
+  min-width: 100%;
+  width: max-content;
+  box-sizing: border-box;
 }
 
 .col-header {
@@ -832,7 +837,7 @@ body.resizing-active * {
 .col-name {
   flex: var(--col-flex-name, 1 1 0%);
   width: var(--col-w-name, auto);
-  min-width: 120px;
+  min-width: var(--col-min-w-name, 120px);
 }
 
 .col-date {
@@ -912,7 +917,9 @@ body.col-resizing-active * {
 .file-list {
   flex: 1;
   overflow-y: auto;
+  overflow-x: auto;
   outline: none;
+  min-width: 0;
 }
 
 .file-row {
@@ -926,7 +933,9 @@ body.col-resizing-active * {
   font-size: 12px;
   user-select: none;
   -webkit-user-select: none;
-  min-width: fit-content;
+  min-width: 100%;
+  width: max-content;
+  box-sizing: border-box;
 }
 
 .file-row:nth-child(even):not(.selected):not(:hover) {
@@ -980,7 +989,7 @@ body.col-resizing-active * {
   gap: 8px;
   flex: var(--col-flex-name, 1 1 0%);
   width: var(--col-w-name, auto);
-  min-width: 0;
+  min-width: var(--col-min-w-name, 120px);
   overflow: hidden;
   box-sizing: border-box;
 }
@@ -1119,7 +1128,7 @@ body.col-resizing-active * {
   flex-direction: column;
   width: var(--inspector-width);
   min-width: 200px;
-  max-width: 400px;
+  max-width: 500px;
   background-color: var(--bg-inspector);
   border-left: 1px solid var(--border-subtle);
   overflow: hidden;

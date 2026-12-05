@@ -236,7 +236,7 @@ func (c *Client) DeleteBucket(ctx context.Context, bucketName string) error {
 // ListObjects liste les éléments (dossiers et fichiers) à un niveau d'arborescence donné.
 func (c *Client) ListObjects(ctx context.Context, bucket, prefix string) ([]models.Item, error) {
 	delimiter := "/"
-	var items []models.Item
+	items := make([]models.Item, 0)
 	paginator := s3.NewListObjectsV2Paginator(c.s3Client, &s3.ListObjectsV2Input{
 		Bucket:    aws.String(bucket),
 		Prefix:    aws.String(prefix),

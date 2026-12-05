@@ -244,6 +244,9 @@ func (a *App) ListObjects(bucket, prefix string) ([]models.Item, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s", s3client.FriendlyError(err))
 	}
+	if items == nil {
+		items = make([]models.Item, 0)
+	}
 	return items, nil
 }
 
