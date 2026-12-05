@@ -795,7 +795,8 @@ body.resizing-active * {
   --col-w-size: 100px;
   --col-w-type: 110px;
   --col-flex-name: 1 1 0%;
-  --col-min-w-name: 120px;
+  --col-min-w-name: 100px;
+  --table-min-w: calc(var(--col-min-w-name) + var(--col-w-date) + var(--col-w-size) + var(--col-w-type) + 24px);
 }
 
 .file-table-header {
@@ -809,12 +810,13 @@ body.resizing-active * {
   color: var(--text-muted);
   padding: 0 12px;
   flex-shrink: 0;
-  overflow-x: hidden;
+  overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
-  min-width: 100%;
-  width: max-content;
+  width: max(100%, var(--table-min-w));
+  min-width: var(--table-min-w);
   box-sizing: border-box;
+  will-change: transform;
 }
 
 .col-header {
@@ -837,7 +839,7 @@ body.resizing-active * {
 .col-name {
   flex: var(--col-flex-name, 1 1 0%);
   width: var(--col-w-name, auto);
-  min-width: var(--col-min-w-name, 120px);
+  min-width: var(--col-min-w-name, 100px);
 }
 
 .col-date {
@@ -933,8 +935,8 @@ body.col-resizing-active * {
   font-size: 12px;
   user-select: none;
   -webkit-user-select: none;
-  min-width: 100%;
-  width: max-content;
+  width: max(100%, var(--table-min-w));
+  min-width: var(--table-min-w);
   box-sizing: border-box;
 }
 
@@ -989,7 +991,7 @@ body.col-resizing-active * {
   gap: 8px;
   flex: var(--col-flex-name, 1 1 0%);
   width: var(--col-w-name, auto);
-  min-width: var(--col-min-w-name, 120px);
+  min-width: var(--col-min-w-name, 100px);
   overflow: hidden;
   box-sizing: border-box;
 }
@@ -1025,6 +1027,7 @@ body.col-resizing-active * {
   max-width: var(--col-w-size, 100px);
   flex-shrink: 0;
   text-align: right;
+  padding-right: 10px;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 11px;

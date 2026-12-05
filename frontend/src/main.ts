@@ -193,6 +193,13 @@ function applyUIState(ui?: config.UIState) {
   setTheme(ui.theme || 'system');
 }
 
+function syncHeaderScroll() {
+  const fileTableHeader = document.getElementById('file-table-header');
+  if (fileTableHeader && fileListEl) {
+    fileTableHeader.style.transform = `translateX(-${fileListEl.scrollLeft}px)`;
+  }
+}
+
 function updatePanelVisibility() {
   const isSidebarCollapsed = sidebarEl.classList.contains('collapsed');
   const isInspectorCollapsed = inspectorEl.classList.contains('collapsed');
@@ -200,6 +207,7 @@ function updatePanelVisibility() {
   inspectorResizer.classList.toggle('hidden', isInspectorCollapsed);
   btnToggleSidebar.classList.toggle('active', !isSidebarCollapsed);
   btnToggleInspector.classList.toggle('active', !isInspectorCollapsed);
+  syncHeaderScroll();
 }
 
 function setTheme(theme: string) {
@@ -1683,12 +1691,9 @@ function setupResizers() {
 }
 
 function setupColumnResizers() {
-  const fileTableHeader = document.getElementById('file-table-header')!;
-
   // Keep table header scroll in sync with file list horizontal scroll
-  fileListEl.addEventListener('scroll', () => {
-    fileTableHeader.scrollLeft = fileListEl.scrollLeft;
-  });
+  fileListEl.addEventListener('scroll', syncHeaderScroll);
+  window.addEventListener('resize', syncHeaderScroll);
 
   const resizers = document.querySelectorAll<HTMLElement>('.col-resizer');
 
@@ -1725,10 +1730,11 @@ function setupColumnResizers() {
         let newWidth = startW + diff;
 
         // Apply minimum width constraints
-        const minW = col === 'name' ? 120 : (col === 'date' ? 90 : 60);
+        const minW = col === 'name' ? 100 : (col === 'date' ? 90 : 60);
         newWidth = Math.max(minW, newWidth);
 
         setColumnWidth(col, newWidth);
+        syncHeaderScroll();
       };
 
       const onMouseUp = () => {
@@ -1739,6 +1745,7 @@ function setupColumnResizers() {
           window.removeEventListener('mousemove', onMouseMove);
           window.removeEventListener('mouseup', onMouseUp);
           persistColumnWidths();
+          syncHeaderScroll();
         }
       };
 
@@ -1773,9 +1780,10 @@ function resetColumnWidth(col: string) {
     type: 110,
   };
   setColumnWidth(col, defaults[col]);
-  if (col === 'name' && storeData.ui?.col_widths) {
-    delete storeData.ui.col_widths['name'];
+  if (storeData.ui?.col_widths) {
+    delete storeData.ui.col_widths[col];
   }
+  syncHeaderScroll();
   persistColumnWidths();
 }
 
