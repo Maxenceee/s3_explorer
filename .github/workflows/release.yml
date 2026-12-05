@@ -98,12 +98,12 @@ jobs:
 
       - name: Packaging Windows
         if: runner.os == 'Windows'
-        shell: bash
+        shell: pwsh
         run: |
-          mkdir -p dist
-          ARCHIVE="dist/Explorateur-S3-${{ steps.version.outputs.APP_VERSION }}-windows-x64.zip"
-          powershell Compress-Archive -Path "build/bin/Explorateur S3.exe" -DestinationPath "$ARCHIVE"
-          echo "Archive créée : $ARCHIVE"
+          New-Item -ItemType Directory -Force -Path dist
+          $archive = "dist/Explorateur-S3-${{ steps.version.outputs.APP_VERSION }}-windows-x64.zip"
+          Compress-Archive -LiteralPath "build/bin/Explorateur S3.exe" -DestinationPath $archive -Force
+          Write-Host "Archive créée : $archive"
 
       - name: Packaging Linux
         if: runner.os == 'Linux'
