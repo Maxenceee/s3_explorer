@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -453,6 +454,28 @@ func (c *Client) GeneratePresignedURL(ctx context.Context, bucket, key string, e
 		Bucket: aws.String(bucket),
 		Key:    aws.String(key),
 	}, s3.WithPresignExpires(expiry))
+	if err != nil {
+		return "", err
+	}
+	return req.URL, nil
+}
+
+// GeneratePresignedPreviewURL crée une URL présignée GET avec override Content-Type et Content-Disposition pour l'aperçu inline rapide.
+func (c *Client) GeneratePresignedPreviewURL(ctx context.Context, bucket, key, contentType string, expiry time.Duration) (string, error) {
+	if expiry > 7*24*time.Hour {
+		expiry = 7 * 24 * time.Hour
+	}
+	input := &s3.GetObjectInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
+	}
+	if contentType != "" {
+		input.ResponseContentType = aws.String(contentType)
+	}
+	filename := filepath.Base(key)
+	input.ResponseContentDisposition = aws.String(fmt.Sprintf("inline; filename=%q", filename))
+
+	req, err := c.presignClient.PresignGetObject(ctx, input, s3.WithPresignExpires(expiry))
 	if err != nil {
 		return "", err
 	}

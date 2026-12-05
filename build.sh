@@ -75,13 +75,15 @@ with open("build/bin/Explorateur S3.app/Contents/Info.plist", "wb") as f:
     plistlib.dump(plist, f)
 '
 
-    # Nettoyage complet des attributs étendus Finder/iCloud qui invalident codesign
-    dot_clean -m "$APP_DIR" 2>/dev/null || true
-    xattr -rc "$APP_DIR" 2>/dev/null || true
-    xattr -c "$APP_DIR" 2>/dev/null || true
-    xattr -d com.apple.FinderInfo "$APP_DIR" 2>/dev/null || true
-    
-    codesign --force --deep --sign - "$APP_DIR"
+    # Nettoyage et signature propre hors d'iCloud (pour éviter les attributs detritus fpfs/FinderInfo)
+    TMP_SIGN_DIR="$(mktemp -d)"
+    cp -R "$APP_DIR" "$TMP_SIGN_DIR/"
+    dot_clean -m "$TMP_SIGN_DIR/Explorateur S3.app" 2>/dev/null || true
+    xattr -cr "$TMP_SIGN_DIR/Explorateur S3.app" 2>/dev/null || true
+    codesign --force --deep --sign - "$TMP_SIGN_DIR/Explorateur S3.app"
+    rm -rf "$APP_DIR"
+    ditto "$TMP_SIGN_DIR/Explorateur S3.app" "$APP_DIR"
+    rm -rf "$TMP_SIGN_DIR"
     
     # Forcer macOS à rafraîchir le cache d'icône pour ce bundle
     touch "$APP_DIR"

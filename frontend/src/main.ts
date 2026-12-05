@@ -832,8 +832,8 @@ async function loadInspectorThumbnail(item: models.Item) {
 
   try {
     const preview = await App.GetPreview(currentBucket!, item);
-    if (preview.kind === 'image' && (preview.data_url || preview.url)) {
-      container.innerHTML = `<img src="${preview.data_url || preview.url}" class="inspector-preview-img" alt="${escapeHtml(item.name)}" />`;
+    if (preview.kind === 'image' && (preview.url || preview.data_url)) {
+      container.innerHTML = `<img src="${preview.url || preview.data_url}" class="inspector-preview-img" alt="${escapeHtml(item.name)}" />`;
     } else if (preview.kind === 'video' && preview.url) {
       container.innerHTML = `
         <video src="${preview.url}" controls preload="metadata" playsinline class="inspector-preview-video">
@@ -917,8 +917,8 @@ async function openQuickLook(item?: models.Item) {
 
   try {
     const preview = await App.GetPreview(currentBucket!, target);
-    if (preview.kind === 'image' && (preview.data_url || preview.url)) {
-      bodyEl.innerHTML = `<img src="${preview.data_url || preview.url}" alt="${escapeHtml(target.name)}" />`;
+    if (preview.kind === 'image' && (preview.url || preview.data_url)) {
+      bodyEl.innerHTML = `<img src="${preview.url || preview.data_url}" alt="${escapeHtml(target.name)}" />`;
     } else if (preview.kind === 'video' && preview.url) {
       bodyEl.innerHTML = `
         <video controls autoplay playsinline class="quicklook-video" src="${preview.url}">
@@ -1095,30 +1095,51 @@ function triggerRename(item?: models.Item) {
   input.select();
 
   const btnConfirm = document.getElementById('btn-confirm-rename')!;
-  const onConfirm = async () => {
+  let submitted = false;
+
+  const cleanup = () => {
     btnConfirm.removeEventListener('click', onConfirm);
-    const newName = input.value.trim();
+    input.removeEventListener('keydown', onKeyDown);
+  };
+
+  const onConfirm = async () => {
+    if (submitted) return;
+    submitted = true;
+    cleanup();
+
+    const cleanName = input.value.trim().replace(/^\/+|\/+$/g, '');
     modalRename.classList.add('hidden');
 
-    if (!newName || newName === target.name) return;
+    if (!cleanName || cleanName === target.name) return;
+
+    if (cleanName.includes('/')) {
+      showToast("Le nom ne peut pas contenir '/'", 'error');
+      return;
+    }
 
     try {
-      const oldKey = target.key;
-      // Replace last segment
-      let newKey = currentPrefix + newName;
-      if (isFolder(target) && !newKey.endsWith('/')) {
-        newKey += '/';
-      }
-
-      showToast(`Renommage de ${target.name}...`, 'info');
-      await App.RenameObject(currentBucket!, oldKey, newKey);
+      showToast(`Renommage de « ${target.name} »…`, 'info');
+      await App.RenameObject(currentBucket!, target.key, cleanName);
       showToast('Élément renommé avec succès', 'success');
       await refreshCurrentView();
     } catch (err: any) {
       showToast(`Erreur renommage: ${err}`, 'error');
     }
   };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      onConfirm();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cleanup();
+      modalRename.classList.add('hidden');
+    }
+  };
+
   btnConfirm.addEventListener('click', onConfirm);
+  input.addEventListener('keydown', onKeyDown);
 }
 
 function openNewFolderModal() {
@@ -1129,8 +1150,18 @@ function openNewFolderModal() {
   input.focus();
 
   const btnConfirm = document.getElementById('btn-confirm-new-folder')!;
-  const onConfirm = async () => {
+  let submitted = false;
+
+  const cleanup = () => {
     btnConfirm.removeEventListener('click', onConfirm);
+    input.removeEventListener('keydown', onKeyDown);
+  };
+
+  const onConfirm = async () => {
+    if (submitted) return;
+    submitted = true;
+    cleanup();
+
     const name = input.value.trim();
     modalFolder.classList.add('hidden');
 
@@ -1144,7 +1175,20 @@ function openNewFolderModal() {
       showToast(`Erreur création dossier: ${err}`, 'error');
     }
   };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      onConfirm();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cleanup();
+      modalFolder.classList.add('hidden');
+    }
+  };
+
   btnConfirm.addEventListener('click', onConfirm);
+  input.addEventListener('keydown', onKeyDown);
 }
 
 function openNewBucketModal() {

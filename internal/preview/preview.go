@@ -6,16 +6,14 @@ import (
 	"encoding/base64"
 	"fmt"
 	"image"
-	_ "image/gif"
-	"image/jpeg"
-	_ "image/png"
+	"image/png"
 	"net/url"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	_ "golang.org/x/image/bmp"
-	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
 	"s3-explorer/internal/models"
@@ -27,90 +25,110 @@ const (
 	PreviewTextBytes = 128 * 1024       // 128 Ko
 )
 
+// DetectMimeType renvoie le type MIME standard selon l'extension de fichier.
+func DetectMimeType(filename string) string {
+	ext := strings.ToLower(filepath.Ext(filename))
+	switch ext {
+	case ".pdf":
+		return "application/pdf"
+	case ".mp4", ".m4v":
+		return "video/mp4"
+	case ".webm":
+		return "video/webm"
+	case ".mov":
+		return "video/quicktime"
+	case ".ogv":
+		return "video/ogg"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	case ".ogg":
+		return "audio/ogg"
+	case ".flac":
+		return "audio/flac"
+	case ".m4a":
+		return "audio/mp4"
+	case ".aac":
+		return "audio/aac"
+	case ".gif":
+		return "image/gif"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	case ".svg":
+		return "image/svg+xml"
+	case ".ico":
+		return "image/x-icon"
+	case ".bmp":
+		return "image/bmp"
+	default:
+		return ""
+	}
+}
+
 // FetchPreview extrait l'aperçu d'un élément S3.
 func FetchPreview(ctx context.Context, client *s3client.Client, bucket string, item models.Item) models.PreviewResult {
 	ext := strings.ToLower(filepath.Ext(item.Name))
-	head, err := client.HeadObject(ctx, bucket, item.Key)
-	ctype := "—"
 	size := item.Size
-	if err == nil && head != nil {
-		if head.ContentType != nil {
-			ctype = *head.ContentType
-		}
-		if head.ContentLength != nil {
-			size = *head.ContentLength
-		}
+
+	detectedMime := DetectMimeType(item.Name)
+	fallbackURL := fmt.Sprintf("/api/preview?bucket=%s&key=%s", url.QueryEscape(bucket), url.QueryEscape(item.Key))
+
+	// Génération d'une URL présignée instantanée (0ms, signature HMAC locale) avec Content-Type et Content-Disposition inline.
+	// Cette URL permet à WebKit / AVPlayer de streamer directement avec accélération matérielle,
+	// recherche fluide (Range requests) et sans latence IPC.
+	previewURL, err := client.GeneratePresignedPreviewURL(ctx, bucket, item.Key, detectedMime, 24*time.Hour)
+	if err != nil || previewURL == "" {
+		previewURL = fallbackURL
 	}
 
 	result := models.PreviewResult{
 		Kind:        "none",
-		ContentType: ctype,
+		ContentType: detectedMime,
 		Size:        size,
+		URL:         previewURL,
 	}
 
-	previewURL := fmt.Sprintf("/api/preview?bucket=%s&key=%s", url.QueryEscape(bucket), url.QueryEscape(item.Key))
-
 	// 1. PDF
-	if ext == ".pdf" || strings.Contains(strings.ToLower(ctype), "pdf") {
+	if ext == ".pdf" {
 		result.Kind = "pdf"
 		result.ContentType = "application/pdf"
-		result.URL = previewURL
 		return result
 	}
 
 	// 2. Vidéo
-	if models.VideoExt[ext] || strings.HasPrefix(ctype, "video/") {
+	if models.VideoExt[ext] {
 		result.Kind = "video"
-		if ctype == "—" || strings.Contains(ctype, "octet-stream") {
-			switch ext {
-			case ".mp4", ".m4v":
-				result.ContentType = "video/mp4"
-			case ".webm":
-				result.ContentType = "video/webm"
-			case ".mov":
-				result.ContentType = "video/quicktime"
-			case ".ogv":
-				result.ContentType = "video/ogg"
-			default:
-				result.ContentType = "video/mp4"
-			}
-		} else {
-			result.ContentType = ctype
+		if result.ContentType == "" {
+			result.ContentType = "video/mp4"
 		}
-		result.URL = previewURL
 		return result
 	}
 
 	// 3. Audio
-	if models.AudioExt[ext] || strings.HasPrefix(ctype, "audio/") {
+	if models.AudioExt[ext] {
 		result.Kind = "audio"
-		if ctype == "—" || strings.Contains(ctype, "octet-stream") {
-			switch ext {
-			case ".mp3":
-				result.ContentType = "audio/mpeg"
-			case ".wav":
-				result.ContentType = "audio/wav"
-			case ".ogg":
-				result.ContentType = "audio/ogg"
-			case ".flac":
-				result.ContentType = "audio/flac"
-			case ".m4a":
-				result.ContentType = "audio/mp4"
-			case ".aac":
-				result.ContentType = "audio/aac"
-			default:
-				result.ContentType = "audio/mpeg"
-			}
-		} else {
-			result.ContentType = ctype
+		if result.ContentType == "" {
+			result.ContentType = "audio/mpeg"
 		}
-		result.URL = previewURL
 		return result
 	}
 
-	// 4. Image
-	if models.ImageExt[ext] || strings.HasPrefix(ctype, "image/") {
-		result.URL = previewURL
+	// 4. Image Web standard (GIF animé, PNG, JPEG, WebP, SVG, BMP, ICO)
+	// Ne PAS décoder/ré-encoder sur le CPU Go : le navigateur WebKit/Blink
+	// sait les afficher à pleine vitesse matérielle, en conservant l'animation complète des GIFs
+	// et la transparence alpha des PNG/WebP/GIF.
+	if ext == ".gif" || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".svg" || ext == ".ico" || ext == ".bmp" {
+		result.Kind = "image"
+		return result
+	}
+
+	// Autres formats d'images exotiques (TIFF, etc.)
+	if models.ImageExt[ext] {
 		if size > PreviewImageMax {
 			result.Message = "Image trop lourde pour l’aperçu (> 20 Mo)"
 			return result
@@ -121,54 +139,28 @@ func FetchPreview(ctx context.Context, client *s3client.Client, bucket string, i
 			return result
 		}
 
-		img, format, err := image.Decode(bytes.NewReader(data))
-		if err != nil {
-			result.Message = "Format d'image non pris en charge ou corrompu"
-			return result
-		}
-
-		// Redimensionnement max 1600x1600 pour la fluidité d'affichage
-		bounds := img.Bounds()
-		w, h := bounds.Dx(), bounds.Dy()
-		maxDim := 1600
-		if w > maxDim || h > maxDim {
-			var newW, newH int
-			if w > h {
-				newW = maxDim
-				newH = (h * maxDim) / w
-			} else {
-				newH = maxDim
-				newW = (w * maxDim) / h
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err == nil {
+			var buf bytes.Buffer
+			if err := png.Encode(&buf, img); err == nil {
+				result.Kind = "image"
+				result.DataURL = fmt.Sprintf("data:image/png;base64,%s", base64.StdEncoding.EncodeToString(buf.Bytes()))
+				return result
 			}
-			dst := image.NewRGBA(image.Rect(0, 0, newW, newH))
-			draw.BiLinear.Scale(dst, dst.Bounds(), img, bounds, draw.Over, nil)
-			img = dst
 		}
-
-		var buf bytes.Buffer
-		mimeType := "image/jpeg"
-		if format == "png" {
-			mimeType = "image/png"
-			_ = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 88})
-		} else {
-			_ = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 88})
-		}
-
-		dataURL := fmt.Sprintf("data:%s;base64,%s", mimeType, base64.StdEncoding.EncodeToString(buf.Bytes()))
 		result.Kind = "image"
-		result.DataURL = dataURL
 		return result
 	}
 
-	// 5. Fichier binaire / archive sans preview texte
-	if models.ArchiveExt[ext] || models.DataExt[ext] {
-		result.Message = "Pas d’aperçu disponible pour ce type de fichier"
-		return result
-	}
-
-	// 6. Fichier vide
+	// 5. Fichier vide
 	if size == 0 {
 		result.Message = "Fichier vide"
+		return result
+	}
+
+	// 6. Fichier binaire / archive sans preview texte
+	if models.ArchiveExt[ext] || models.DataExt[ext] {
+		result.Message = "Pas d’aperçu disponible pour ce type de fichier"
 		return result
 	}
 

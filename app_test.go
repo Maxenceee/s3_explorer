@@ -72,3 +72,30 @@ func TestAppServeHTTPRouting(t *testing.T) {
 		t.Errorf("expected 503 for inactive client, got %d", w.Code)
 	}
 }
+
+func TestAppRenameObjectValidation(t *testing.T) {
+	app := NewApp()
+
+	// Sans client actif mais avec validation du nom d'abord
+	// 1. Nom vide -> erreur
+	if err := app.RenameObject("b", "old.txt", "  "); err == nil {
+		t.Errorf("expected error on empty newName")
+	}
+
+	// 2. Nom avec slash interne -> erreur
+	if err := app.RenameObject("b", "old.txt", "sub/new.txt"); err == nil {
+		t.Errorf("expected error on newName with internal slash")
+	}
+
+	// 3. Sans client actif, un nom valide doit échouer avec l'erreur de client (et non de validation de nom)
+	err := app.RenameObject("b", "old.txt", "new.txt")
+	if err == nil || err.Error() == "le nom ne peut pas contenir '/'" || err.Error() == "le nouveau nom ne peut pas être vide" {
+		t.Errorf("expected S3 client error, got %v", err)
+	}
+
+	// 4. Dossier avec slash de fin dans newName : ne doit pas échouer sur "le nom ne peut pas contenir '/'"
+	err = app.RenameObject("b", "old-folder/", "new-folder/")
+	if err != nil && err.Error() == "le nom ne peut pas contenir '/'" {
+		t.Errorf("trailing slash in folder newName should be stripped, got %v", err)
+	}
+}

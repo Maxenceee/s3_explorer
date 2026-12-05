@@ -341,35 +341,87 @@ func (a *App) CreateFolder(bucket, prefix, name string) error {
 	return nil
 }
 
-// RenameObject renomme un fichier (Copie + Suppression).
+// RenameObject renomme un fichier ou un dossier (avec sous-arborescence complète).
 func (a *App) RenameObject(bucket, oldKey, newName string) error {
 	client, err := a.getClient()
 	if err != nil {
 		return err
 	}
-	if strings.Contains(newName, "/") {
+	cleanNewName := strings.Trim(newName, "/ \t\r\n")
+	if cleanNewName == "" {
+		return fmt.Errorf("le nouveau nom ne peut pas être vide")
+	}
+	if strings.Contains(cleanNewName, "/") {
 		return fmt.Errorf("le nom ne peut pas contenir '/'")
 	}
 
-	// Calculer la nouvelle clé
+	isFolder := strings.HasSuffix(oldKey, "/")
 	parts := strings.Split(strings.TrimSuffix(oldKey, "/"), "/")
-	parts[len(parts)-1] = newName
+	parts[len(parts)-1] = cleanNewName
 	newKey := strings.Join(parts, "/")
-	if strings.HasSuffix(oldKey, "/") {
+	if isFolder {
 		newKey += "/"
 	}
 
-	label := fmt.Sprintf("Renommer « %s »", filepath.Base(oldKey))
+	if newKey == oldKey {
+		return nil
+	}
+
+	rawBaseName := filepath.Base(strings.TrimSuffix(oldKey, "/"))
+	label := fmt.Sprintf("Renommer « %s »", rawBaseName)
+
 	a.taskManager.Submit(label, func(ctx context.Context, report func(detail string, progress float64, doneBytes, totalBytes int64)) (string, error) {
-		report("Copie vers le nouveau nom…", 0.3, 0, 0)
-		if err := client.CopyObject(ctx, bucket, oldKey, bucket, newKey); err != nil {
-			return "", fmt.Errorf("échec de la copie : %s", s3client.FriendlyError(err))
+		if !isFolder {
+			report("Copie vers le nouveau nom…", 0.3, 0, 0)
+			if err := client.CopyObject(ctx, bucket, oldKey, bucket, newKey); err != nil {
+				return "", fmt.Errorf("échec de la copie : %s", s3client.FriendlyError(err))
+			}
+			report("Suppression de l'original…", 0.8, 0, 0)
+			if err := client.DeleteObject(ctx, bucket, oldKey); err != nil {
+				return "", fmt.Errorf("échec de la suppression : %s", s3client.FriendlyError(err))
+			}
+			return fmt.Sprintf("Renommé en « %s »", cleanNewName), nil
 		}
-		report("Suppression de l'original…", 0.8, 0, 0)
-		if err := client.DeleteObject(ctx, bucket, oldKey); err != nil {
-			return "", fmt.Errorf("échec de la suppression : %s", s3client.FriendlyError(err))
+
+		// Renommage récursif pour un dossier
+		report("Inventaire du dossier…", 0.05, 0, 0)
+		keys, err := client.ListAllKeysInPrefix(ctx, bucket, oldKey)
+		if err != nil {
+			return "", fmt.Errorf("erreur inventaire : %s", s3client.FriendlyError(err))
 		}
-		return fmt.Sprintf("Renommé en « %s »", newName), nil
+
+		// Si dossier vide (aucun objet contenu)
+		if len(keys) == 0 {
+			if err := client.PutObject(ctx, bucket, newKey, strings.NewReader(""), 0, "application/x-directory"); err != nil {
+				return "", fmt.Errorf("erreur création du dossier : %s", s3client.FriendlyError(err))
+			}
+			_ = client.DeleteObject(ctx, bucket, oldKey)
+			return fmt.Sprintf("Dossier renommé en « %s »", cleanNewName), nil
+		}
+
+		total := len(keys)
+		for i, k := range keys {
+			rel := strings.TrimPrefix(k, oldKey)
+			destKey := newKey + rel
+			report(fmt.Sprintf("Copie %d/%d : %s…", i+1, total, rel), float64(i)/float64(total*2), int64(i), int64(total))
+			if err := client.CopyObject(ctx, bucket, k, bucket, destKey); err != nil {
+				return "", fmt.Errorf("erreur copie de « %s » : %s", k, s3client.FriendlyError(err))
+			}
+		}
+
+		report("Suppression des anciens objets…", 0.6, 0, 0)
+		err = client.DeleteObjects(ctx, bucket, keys, func(done, tot int) {
+			prog := 0.5 + 0.5*(float64(done)/float64(tot))
+			report(fmt.Sprintf("Nettoyage : %d/%d supprimés", done, tot), prog, int64(done), int64(tot))
+		})
+		if err != nil {
+			return "", fmt.Errorf("erreur suppression : %s", s3client.FriendlyError(err))
+		}
+
+		// Supprimer le marqueur éventuel
+		_ = client.DeleteObject(ctx, bucket, oldKey)
+
+		return fmt.Sprintf("Dossier « %s » renommé en « %s » (%d élément(s))", rawBaseName, cleanNewName, total), nil
 	})
 
 	return nil
@@ -758,6 +810,19 @@ func (a *App) handlePreviewStream(rw http.ResponseWriter, req *http.Request) {
 	client, err := a.getClient()
 	if err != nil || client == nil {
 		http.Error(rw, "Aucun client S3 actif", http.StatusServiceUnavailable)
+		return
+	}
+
+	detectedCtype := preview.DetectMimeType(key)
+	if detectedCtype == "" {
+		detectedCtype = "application/octet-stream"
+	}
+
+	// Tenter une redirection HTTP 307 vers l'URL présignée directe :
+	// Permet au navigateur et au moteur multimédia natif de streamer directement
+	// depuis S3 à pleine vitesse sans passer par les goulets d'étranglement IPC de la WebView.
+	if presignedURL, err := client.GeneratePresignedPreviewURL(req.Context(), bucket, key, detectedCtype, 2*time.Hour); err == nil && presignedURL != "" {
+		http.Redirect(rw, req, presignedURL, http.StatusTemporaryRedirect)
 		return
 	}
 
