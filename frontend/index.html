@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Explorateur S3</title>
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body class="theme-system">
+  <div id="app" class="app-root">
+    <!-- Toolbar / Header (draggable for macOS titlebar) -->
+    <header class="toolbar" style="--wails-draggable: drag">
+      <!-- Window traffic light spacer on macOS -->
+      <div class="traffic-light-spacer"></div>
+
+      <!-- Left navigation group -->
+      <div class="toolbar-group no-drag">
+        <button id="btn-toggle-sidebar" class="btn-icon" title="Afficher/Masquer la barre latérale (Cmd+B)">
+          <span class="icon" data-icon="sidebar_left"></span>
+        </button>
+        <div class="btn-group">
+          <button id="btn-history-back" class="btn-icon" title="Page précédente (Cmd+[)" disabled>
+            <span class="icon" data-icon="chevron_left"></span>
+          </button>
+          <button id="btn-history-forward" class="btn-icon" title="Page suivante (Cmd+])" disabled>
+            <span class="icon" data-icon="chevron_right"></span>
+          </button>
+          <button id="btn-history-up" class="btn-icon" title="Dossier parent (Cmd+Haut)" disabled>
+            <span class="icon" data-icon="chevron_up"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Breadcrumb Bar -->
+      <div class="breadcrumb-container no-drag">
+        <div id="breadcrumb-list" class="breadcrumb-list">
+          <span class="breadcrumb-item root" id="breadcrumb-root">s3://</span>
+        </div>
+        <button id="btn-copy-uri" class="btn-icon-subtle" title="Copier l'URI S3">
+          <span class="icon" data-icon="copy"></span>
+        </button>
+      </div>
+
+      <!-- Search bar -->
+      <div class="search-box no-drag">
+        <span class="search-icon" data-icon="search"></span>
+        <input type="text" id="search-input" placeholder="Rechercher..." autocomplete="off" spellcheck="false" />
+        <button id="btn-clear-search" class="btn-clear-search hidden" title="Effacer la recherche">
+          <span class="icon" data-icon="xmark"></span>
+        </button>
+      </div>
+
+      <!-- Right actions group -->
+      <div class="toolbar-group no-drag">
+        <button id="btn-new-folder" class="btn-icon" title="Nouveau dossier (Cmd+Shift+N)" disabled>
+          <span class="icon" data-icon="folder_plus"></span>
+        </button>
+        
+        <div class="dropdown" id="dropdown-upload">
+          <button id="btn-upload" class="btn-icon" title="Importer des fichiers ou dossiers" disabled>
+            <span class="icon" data-icon="upload"></span>
+          </button>
+          <div class="dropdown-menu" id="menu-upload">
+            <div class="menu-item" id="menu-upload-files">
+              <span class="icon" data-icon="file_generic"></span> Importer des fichiers...
+            </div>
+            <div class="menu-item" id="menu-upload-folder">
+              <span class="icon" data-icon="folder_up"></span> Importer un dossier...
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-refresh" class="btn-icon" title="Actualiser (Cmd+R)">
+          <span class="icon" data-icon="refresh"></span>
+        </button>
+
+        <button id="btn-toggle-inspector" class="btn-icon" title="Inspecteur (Cmd+I)">
+          <span class="icon" data-icon="sidebar_right"></span>
+        </button>
+
+        <button id="btn-toggle-tasks" class="btn-icon badge-wrapper" title="Activités & Téléchargements">
+          <span class="icon" data-icon="activity"></span>
+          <span id="tasks-badge" class="badge hidden">0</span>
+        </button>
+
+        <button id="btn-toggle-theme" class="btn-icon" title="Basculer le thème (Clair / Sombre)">
+          <span class="icon" id="theme-icon" data-icon="moon"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="workbench">
+      <!-- Sidebar -->
+      <aside id="sidebar" class="sidebar">
+        <!-- Accounts Section -->
+        <div class="sidebar-section">
+          <div class="sidebar-section-header">
+            <span>COMPTES</span>
+            <button id="btn-add-profile" class="btn-icon-mini" title="Ajouter un compte S3">
+              <span class="icon" data-icon="plus"></span>
+            </button>
+          </div>
+          <div id="profile-list" class="sidebar-list">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+
+        <!-- Buckets Section -->
+        <div class="sidebar-section buckets-section">
+          <div class="sidebar-section-header">
+            <span>BUCKETS</span>
+            <button id="btn-add-bucket" class="btn-icon-mini" title="Créer un bucket" disabled>
+              <span class="icon" data-icon="plus"></span>
+            </button>
+          </div>
+          <div id="bucket-list" class="sidebar-list">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+
+        <!-- Sidebar Footer / Status -->
+        <div class="sidebar-footer">
+          <div class="status-indicator">
+            <span id="connection-dot" class="dot dot-disconnected"></span>
+            <span id="connection-status-text" class="status-text">Non connecté</span>
+          </div>
+          <span id="ssl-badge" class="ssl-badge hidden" title="Vérification SSL désactivée">TLS Insecure</span>
+        </div>
+      </aside>
+
+      <!-- Sidebar Resizer -->
+      <div id="sidebar-resizer" class="resizer horizontal-resizer"></div>
+
+      <!-- Content Area -->
+      <main id="content" class="content">
+        <!-- File Table Header -->
+        <div class="file-table-header" id="file-table-header">
+          <div class="col-header col-name" data-sort="name">
+            <span class="col-title">Nom</span>
+            <span class="sort-arrow" id="sort-arrow-name">▲</span>
+            <div class="col-resizer" data-col="name" title="Redimensionner la colonne"></div>
+          </div>
+          <div class="col-header col-date" data-sort="date">
+            <span class="col-title">Modifié le</span>
+            <span class="sort-arrow" id="sort-arrow-date"></span>
+            <div class="col-resizer" data-col="date" title="Redimensionner la colonne"></div>
+          </div>
+          <div class="col-header col-size" data-sort="size">
+            <span class="col-title">Taille</span>
+            <span class="sort-arrow" id="sort-arrow-size"></span>
+            <div class="col-resizer" data-col="size" title="Redimensionner la colonne"></div>
+          </div>
+          <div class="col-header col-type" data-sort="type">
+            <span class="col-title">Type</span>
+            <span class="sort-arrow" id="sort-arrow-type"></span>
+            <div class="col-resizer" data-col="type" title="Redimensionner la colonne"></div>
+          </div>
+        </div>
+
+        <!-- Drop target overlay -->
+        <div id="drop-overlay" class="drop-overlay hidden">
+          <div class="drop-message">
+            <span class="icon large-icon" data-icon="upload"></span>
+            <p>Glissez-déposez des fichiers ou dossiers pour les téléverser</p>
+          </div>
+        </div>
+
+        <!-- File Table Body -->
+        <div id="file-list" class="file-list" tabindex="0">
+          <div class="empty-state">
+            <span class="icon empty-icon" data-icon="server"></span>
+            <p>Sélectionnez un bucket dans la barre latérale pour commencer</p>
+          </div>
+        </div>
+
+        <!-- Status Bar -->
+        <footer class="content-status-bar">
+          <span id="status-item-count">0 élément</span>
+          <span id="status-selection-info" class="selection-info"></span>
+        </footer>
+      </main>
+
+      <!-- Inspector Resizer -->
+      <div id="inspector-resizer" class="resizer horizontal-resizer"></div>
+
+      <!-- Inspector Sidebar -->
+      <aside id="inspector" class="inspector">
+        <div class="inspector-header">
+          <span>Inspecteur</span>
+          <button id="btn-close-inspector" class="btn-icon-mini" title="Fermer l'inspecteur">
+            <span class="icon" data-icon="xmark"></span>
+          </button>
+        </div>
+
+        <div id="inspector-body" class="inspector-body">
+          <div class="inspector-empty">
+            <span class="icon" data-icon="eye"></span>
+            <p>Aucun élément sélectionné</p>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Modals -->
+
+    <!-- Account Modal -->
+    <div id="modal-account" class="modal-backdrop hidden">
+      <div class="modal modal-md">
+        <div class="modal-header">
+          <h3 id="modal-account-title">Ajouter un compte S3</h3>
+          <button class="btn-icon-mini modal-close">
+            <span class="icon" data-icon="xmark"></span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="tabs">
+            <button class="tab-btn active" data-tab="tab-form">Formulaire</button>
+            <button class="tab-btn" data-tab="tab-raw">Format .s3cfg</button>
+          </div>
+
+          <!-- Form Tab -->
+          <div id="tab-form" class="tab-content active">
+            <div class="form-group">
+              <label for="acc-name">Nom du compte <span class="required">*</span></label>
+              <input type="text" id="acc-name" placeholder="Ex: Mon Cluster MinIO, AWS Prod..." />
+            </div>
+            <div class="form-group">
+              <label for="acc-access-key">Access Key ID <span class="required">*</span></label>
+              <input type="text" id="acc-access-key" placeholder="AKIAIOSFODNN7EXAMPLE" autocomplete="off" />
+            </div>
+            <div class="form-group">
+              <label for="acc-secret-key">Secret Access Key <span class="required">*</span></label>
+              <input type="password" id="acc-secret-key" placeholder="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" autocomplete="off" />
+            </div>
+            <div class="form-group">
+              <label for="acc-endpoint">Endpoint URL <span class="hint">(Laisser vide pour AWS S3 standard)</span></label>
+              <input type="text" id="acc-endpoint" placeholder="https://s3.mondomaine.com" />
+            </div>
+            <div class="form-row">
+              <div class="form-group flex-1">
+                <label for="acc-region">Région</label>
+                <input type="text" id="acc-region" placeholder="us-east-1 (optionnel)" value="" />
+              </div>
+              <div class="form-group flex-1 checkbox-group">
+                <label class="checkbox-label" for="acc-ssl">
+                  <input type="checkbox" id="acc-ssl" checked />
+                  <span>Vérifier le certificat SSL (TLS)</span>
+                </label>
+                <span class="hint-small">Décocher pour certificats auto-signés</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Raw .s3cfg Tab -->
+          <div id="tab-raw" class="tab-content">
+            <div class="form-group">
+              <label for="acc-raw-cfg">Configuration brute (.s3cfg)</label>
+              <textarea id="acc-raw-cfg" rows="8" placeholder="[default]&#10;access_key = ...&#10;secret_key = ...&#10;host_base = ..."></textarea>
+            </div>
+          </div>
+
+          <!-- Test connection status banner -->
+          <div id="test-connection-status" class="status-banner hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-test-connection" class="btn btn-secondary">
+            <span class="btn-spinner hidden" data-icon="spinner"></span>
+            <span>Tester la connexion</span>
+          </button>
+          <div class="spacer"></div>
+          <button class="btn btn-secondary modal-close">Annuler</button>
+          <button id="btn-save-profile" class="btn btn-primary">Enregistrer</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- New Folder Modal -->
+    <div id="modal-folder" class="modal-backdrop hidden">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3>Nouveau dossier</h3>
+          <button class="btn-icon-mini modal-close">
+            <span class="icon" data-icon="xmark"></span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="folder-name">Nom du dossier</label>
+            <input type="text" id="folder-name" placeholder="mon-dossier" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary modal-close">Annuler</button>
+          <button id="btn-confirm-new-folder" class="btn btn-primary">Créer</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- New Bucket Modal -->
+    <div id="modal-bucket" class="modal-backdrop hidden">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3>Créer un bucket</h3>
+          <button class="btn-icon-mini modal-close">
+            <span class="icon" data-icon="xmark"></span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="bucket-name">Nom du bucket</label>
+            <input type="text" id="bucket-name" placeholder="nom-du-bucket" />
+            <span class="hint-small">Lettres minuscules, chiffres et tirets uniquement</span>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary modal-close">Annuler</button>
+          <button id="btn-confirm-new-bucket" class="btn btn-primary">Créer</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rename Modal -->
+    <div id="modal-rename" class="modal-backdrop hidden">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3>Renommer</h3>
+          <button class="btn-icon-mini modal-close">
+            <span class="icon" data-icon="xmark"></span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="rename-input">Nouveau nom</label>
+            <input type="text" id="rename-input" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary modal-close">Annuler</button>
+          <button id="btn-confirm-rename" class="btn btn-primary">Renommer</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirm Delete Modal -->
+    <div id="modal-delete" class="modal-backdrop hidden">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3>Confirmer la suppression</h3>
+          <button class="btn-icon-mini modal-close">
+            <span class="icon" data-icon="xmark"></span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p id="delete-prompt-text">Êtes-vous sûr de vouloir supprimer cet élément ?</p>
+          <p class="delete-warning">Cette action est irréversible.</p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary modal-close">Annuler</button>
+          <button id="btn-confirm-delete" class="btn btn-danger">Supprimer</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick Look Modal (Spacebar) -->
+    <div id="modal-quicklook" class="modal-backdrop hidden">
+      <div class="modal modal-quicklook">
+        <div class="modal-header">
+          <h3 id="quicklook-title">Aperçu rapide</h3>
+          <button class="btn-icon-mini modal-close">
+            <span class="icon" data-icon="xmark"></span>
+          </button>
+        </div>
+        <div id="quicklook-content" class="quicklook-body">
+          <!-- Populated dynamically: image, text preview, or info -->
+        </div>
+      </div>
+    </div>
+
+    <!-- Tasks / Activity Queue Popover -->
+    <div id="tasks-panel" class="tasks-panel hidden">
+      <div class="tasks-header">
+        <span>Activités & Transferts</span>
+        <button id="btn-clear-tasks" class="btn-icon-mini" title="Effacer les tâches terminées">
+          <span class="icon" data-icon="trash"></span>
+        </button>
+        <button id="btn-close-tasks" class="btn-icon-mini" title="Fermer">
+          <span class="icon" data-icon="xmark"></span>
+        </button>
+      </div>
+      <div id="tasks-list" class="tasks-list">
+        <div class="tasks-empty">Aucune tâche en cours</div>
+      </div>
+    </div>
+
+    <!-- Floating Context Menu -->
+    <div id="ctx-menu" class="ctx-menu hidden">
+      <!-- Items dynamically added depending on target -->
+    </div>
+
+    <!-- Toast Notifications Container -->
+    <div id="toast-container" class="toast-container"></div>
+  </div>
+
+  <script src="./src/main.ts" type="module"></script>
+</body>
+</html>

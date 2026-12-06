@@ -1,12 +1,20 @@
-# Construction
+# Binaires et artefacts de build
+build/bin/
 dist/
-build/
-*.spec
-.venv/
-__pycache__/
-*.pyc
-# Données locales (mode portable) : ne jamais versionner des identifiants
+s3-explorer
+*.exe
+*.app
+
+# Dépendances frontend
+node_modules/
+frontend/dist/
+frontend/node_modules/
+
+# Mode portable et données sensibles (ne jamais versionner d'identifiants S3)
 data/
 explorateur-s3-portable-data/
 profiles.json
+
+# OS & Editeurs
 .DS_Store
+Thumbs.db
