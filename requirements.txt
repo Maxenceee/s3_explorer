@@ -1,6 +1,0 @@
-customtkinter>=5.2
-boto3
-pillow
-tkinterdnd2
-nuitka>=2.4
-ordered-set
